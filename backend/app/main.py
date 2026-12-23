@@ -7,8 +7,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.config import Settings, settings
-from app.db.session import check_db_connection
-from app.routers import eval_hooks
+from app.db.session import SessionLocal, check_db_connection
+from app.routers import eval_hooks, shipments
+from app.services.writeback import WriteBackService
 from app.tms.client import TMSClient
 
 
@@ -42,6 +43,7 @@ def create_app(app_settings: Settings | None = None) -> FastAPI:
             backoff_max_seconds=active_settings.tms_backoff_max_seconds,
         )
         fastapi_app.state.tms_client = client
+        fastapi_app.state.writeback_service = WriteBackService(client, SessionLocal)
         try:
             yield
         finally:
@@ -77,6 +79,7 @@ def create_app(app_settings: Settings | None = None) -> FastAPI:
         }
         return JSONResponse(status_code=200 if healthy else 503, content=payload)
 
+    fastapi_app.include_router(shipments.router)
     if active_settings.enable_eval_hooks:
         fastapi_app.include_router(eval_hooks.router)
 
