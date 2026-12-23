@@ -1,0 +1,54 @@
+import json
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+ROOT_DIR = Path(__file__).resolve().parents[2]
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=(ROOT_DIR / ".env", ".env"),
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    app_env: str = "development"
+    log_level: str = "INFO"
+    enable_eval_hooks: bool = False
+    api_base_url: str
+    frontend_url: str
+    cors_origins: str = ""
+
+    tms_base_url: str
+    tms_api_key: str = ""
+
+    database_url: str
+    redis_url: str
+
+    gemini_api_key: str = ""
+    gemini_model: str
+    usd_to_inr: float = 86.0
+    log_masked_text: bool = True
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        raw = self.cors_origins.strip()
+        if not raw:
+            return [self.frontend_url]
+        if raw.startswith("["):
+            parsed = json.loads(raw)
+            if isinstance(parsed, list):
+                origins = [str(item).strip() for item in parsed if str(item).strip()]
+                return origins or [self.frontend_url]
+        origins = [item.strip() for item in raw.split(",") if item.strip()]
+        return origins or [self.frontend_url]
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
+
+
+settings = get_settings()
