@@ -23,6 +23,12 @@ class Settings(BaseSettings):
 
     tms_base_url: str
     tms_api_key: str = ""
+    tms_timeout_seconds: float = 15.0
+    tms_max_retries: int = 5
+    tms_rate_limit_per_minute: int = 30
+    tms_rate_limit_window_seconds: float = 60.0
+    tms_backoff_base_seconds: float = 0.5
+    tms_backoff_max_seconds: float = 60.0
 
     database_url: str
     redis_url: str

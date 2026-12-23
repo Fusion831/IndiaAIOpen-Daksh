@@ -1,20 +1,15 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 import redis
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.config import settings
+from app.config import Settings, settings
 from app.db.session import check_db_connection
-
-app = FastAPI(title="Dellivery NDR Recovery API", version="0.1.0")
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.cors_origin_list,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+from app.routers import eval_hooks
+from app.tms.client import TMSClient
 
 
 def check_redis_connection() -> bool:
@@ -33,18 +28,59 @@ def check_redis_connection() -> bool:
             client.close()
 
 
-@app.get("/health")
-def health() -> JSONResponse:
-    db_ok = check_db_connection()
-    redis_ok = check_redis_connection()
-    healthy = db_ok and redis_ok
+def create_app(app_settings: Settings | None = None) -> FastAPI:
+    active_settings = settings if app_settings is None else app_settings
 
-    payload = {
-        "status": "ok" if healthy else "degraded",
-        "environment": settings.app_env,
-        "services": {
-            "database": "ok" if db_ok else "error",
-            "redis": "ok" if redis_ok else "error",
-        },
-    }
-    return JSONResponse(status_code=200 if healthy else 503, content=payload)
+    @asynccontextmanager
+    async def lifespan(fastapi_app: FastAPI) -> AsyncIterator[None]:
+        client = TMSClient(
+            base_url=active_settings.tms_base_url,
+            default_api_key=active_settings.tms_api_key,
+            timeout_seconds=active_settings.tms_timeout_seconds,
+            max_retries=active_settings.tms_max_retries,
+            backoff_base_seconds=active_settings.tms_backoff_base_seconds,
+            backoff_max_seconds=active_settings.tms_backoff_max_seconds,
+        )
+        fastapi_app.state.tms_client = client
+        try:
+            yield
+        finally:
+            await client.aclose()
+
+    fastapi_app = FastAPI(
+        title="Dellivery NDR Recovery API",
+        version="0.1.0",
+        lifespan=lifespan,
+    )
+
+    fastapi_app.add_middleware(
+        CORSMiddleware,
+        allow_origins=active_settings.cors_origin_list,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    @fastapi_app.get("/health")
+    def health() -> JSONResponse:
+        db_ok = check_db_connection()
+        redis_ok = check_redis_connection()
+        healthy = db_ok and redis_ok
+
+        payload = {
+            "status": "ok" if healthy else "degraded",
+            "environment": active_settings.app_env,
+            "services": {
+                "database": "ok" if db_ok else "error",
+                "redis": "ok" if redis_ok else "error",
+            },
+        }
+        return JSONResponse(status_code=200 if healthy else 503, content=payload)
+
+    if active_settings.enable_eval_hooks:
+        fastapi_app.include_router(eval_hooks.router)
+
+    return fastapi_app
+
+
+app = create_app()
