@@ -1,0 +1,542 @@
+import uuid
+from datetime import date, datetime
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
+
+from app.agent.llm import AgentLLMClient
+from app.agent.prompts import (
+    build_opening_message,
+    build_system_prompt,
+    policy_reply,
+    resolve_language,
+)
+from app.agent.safety import (
+    contains_prohibited_promise,
+    estimate_cost_inr,
+    is_opt_out_message,
+    mask_pii,
+)
+from app.agent.schemas import LanguageCode
+from app.config import settings
+from app.db.models import Conversation, ConversationMessage, Shipment
+from app.db.session import SessionLocal
+from app.services.timeline import append_event, hash_tenant_key
+from app.services.writeback import WriteBackResult, WriteBackService
+from app.tms.client import TMSClient
+from app.tms.exceptions import TMSNotFoundError, TMSValidationError
+from app.tms.models import IST, validate_reattempt_date
+
+
+class AgentOrchestrator:
+    def __init__(
+        self,
+        tms_client: TMSClient,
+        writeback_service: WriteBackService,
+        llm_client: AgentLLMClient,
+        session_factory: sessionmaker[Session] = SessionLocal,
+        *,
+        usd_to_inr: float | None = None,
+    ) -> None:
+        self._tms_client = tms_client
+        self._writeback_service = writeback_service
+        self._llm_client = llm_client
+        self._session_factory = session_factory
+        self._usd_to_inr = settings.usd_to_inr if usd_to_inr is None else usd_to_inr
+        self._tenant_keys: dict[uuid.UUID, str] = {}
+
+    def _resolve_key(self, conversation_id: uuid.UUID, api_key: str | None) -> str | None:
+        if api_key is not None:
+            return api_key
+        return self._tenant_keys.get(conversation_id)
+
+    def _save_message(
+        self,
+        db: Session,
+        *,
+        conversation: Conversation,
+        role: str,
+        text: str,
+        actor: str,
+        event_type: str,
+        masked_text: str | None = None,
+    ) -> None:
+        masked = mask_pii(text if masked_text is None else masked_text)
+        db.add(
+            ConversationMessage(
+                conversation_id=conversation.id,
+                role=role,
+                content=text,
+                masked_content=masked,
+            )
+        )
+        append_event(
+            db,
+            tenant_hash=conversation.tenant_hash,
+            awb=conversation.awb,
+            event_type=event_type,
+            actor=actor,
+            conversation_id=conversation.id,
+            payload={"text": masked},
+        )
+
+    async def start_conversation(
+        self,
+        awb: str,
+        *,
+        api_key: str | None = None,
+        source: str = "eval",
+    ) -> tuple[uuid.UUID, list[str]]:
+        ndr = await self._tms_client.get_ndr_by_awb(awb, api_key=api_key)
+        if ndr is None:
+            raise TMSNotFoundError(f"NDR not found for AWB {awb}", status_code=404)
+
+        self._writeback_service.upsert_shipment_from_ndr(
+            ndr,
+            api_key=api_key,
+            source=source,
+        )
+        customer = ndr.customer or {}
+        language = resolve_language(
+            str(customer["preferred_language"]) if customer.get("preferred_language") else None
+        )
+        opening_text = build_opening_message(ndr, language)
+        tenant_hash = hash_tenant_key(api_key)
+
+        with self._session_factory() as db:
+            conversation = Conversation(
+                tenant_hash=tenant_hash,
+                awb=ndr.awb,
+                language=language,
+                status="active",
+            )
+            db.add(conversation)
+            db.flush()
+            append_event(
+                db,
+                tenant_hash=tenant_hash,
+                awb=ndr.awb,
+                event_type="conversation_started",
+                actor="agent",
+                conversation_id=conversation.id,
+                payload={"language": language, "source": source, "reason_code": ndr.reason_code},
+            )
+            self._save_message(
+                db,
+                conversation=conversation,
+                role="agent",
+                text=opening_text,
+                actor="agent",
+                event_type="message_sent",
+            )
+            db.commit()
+            conv_id = conversation.id
+
+        if api_key:
+            self._tenant_keys[conv_id] = api_key
+        return conv_id, [opening_text]
+
+    async def _execute_pending(
+        self,
+        *,
+        awb: str,
+        pending: dict[str, Any],
+        language: LanguageCode,
+        api_key: str | None,
+        conversation_id: uuid.UUID,
+        today_ist: date,
+    ) -> tuple[WriteBackResult, str]:
+        action = pending.get("action")
+        if action == "reattempt":
+            res = await self._writeback_service.execute_reattempt(
+                awb,
+                str(pending["date"]),
+                pending["slot"],
+                note=pending.get("note"),
+                api_key=api_key,
+                actor="agent",
+                conversation_id=conversation_id,
+                today_ist=today_ist,
+            )
+            if res.ok:
+                reply = policy_reply(
+                    "reattempt_done",
+                    language,
+                    date=str(pending["date"]),
+                    slot=str(pending["slot"]),
+                )
+                return res, reply
+        elif action == "address_update":
+            res = await self._writeback_service.execute_address_update(
+                awb,
+                str(pending["line1"]),
+                str(pending["landmark"]),
+                str(pending["pincode"]),
+                city=pending.get("city"),
+                api_key=api_key,
+                actor="agent",
+                conversation_id=conversation_id,
+            )
+            if res.ok:
+                reply = policy_reply("address_done", language, pincode=str(pending["pincode"]))
+                return res, reply
+        elif action == "prepaid":
+            res = await self._writeback_service.execute_payment_mode(
+                awb,
+                "prepaid",
+                api_key=api_key,
+                actor="agent",
+                conversation_id=conversation_id,
+            )
+            if res.ok:
+                reply = policy_reply("prepaid_done", language)
+                payment_link = (res.response or {}).get("payment_link")
+                if payment_link:
+                    reply = f"{reply} Payment link: {payment_link}"
+                return res, reply
+        else:
+            res = await self._writeback_service.execute_rto(
+                awb,
+                str(pending.get("reason") or "customer_refused"),
+                api_key=api_key,
+                actor="agent",
+                conversation_id=conversation_id,
+            )
+            if res.ok:
+                return res, policy_reply("rto_done", language)
+
+        if res.recoverable and res.error:
+            return res, res.error
+        return res, policy_reply("write_error", language)
+
+    async def handle_customer_message(
+        self,
+        conversation_id: uuid.UUID,
+        text: str,
+        *,
+        api_key: str | None = None,
+        today_ist: date | None = None,
+    ) -> list[str]:
+        effective_key = self._resolve_key(conversation_id, api_key)
+        effective_today = datetime.now(IST).date() if today_ist is None else today_ist
+
+        with self._session_factory() as db:
+            conversation = db.get(Conversation, conversation_id)
+            if conversation is None:
+                raise LookupError(f"Conversation {conversation_id} not found")
+            shipment = db.scalar(
+                select(Shipment).where(
+                    Shipment.tenant_hash == conversation.tenant_hash,
+                    Shipment.awb == conversation.awb,
+                )
+            )
+            if conversation.status == "opted_out" or (shipment is not None and shipment.opted_out):
+                return []
+
+            self._save_message(
+                db,
+                conversation=conversation,
+                role="customer",
+                text=text,
+                actor="customer",
+                event_type="message_received",
+            )
+            if shipment is not None and shipment.human_takeover:
+                db.commit()
+                return []
+
+            awb = conversation.awb
+            tenant_hash = conversation.tenant_hash
+            language = resolve_language(conversation.language)
+            pending_action = dict(conversation.pending_action) if conversation.pending_action else None
+            db.commit()
+
+        if is_opt_out_message(text):
+            await self._writeback_service.execute_opt_out(
+                awb,
+                api_key=effective_key,
+                actor="customer",
+                conversation_id=conversation_id,
+                trigger_text=mask_pii(text),
+            )
+            reply = policy_reply("opt_out", language)
+            with self._session_factory() as db:
+                conversation = db.get(Conversation, conversation_id)
+                if conversation is not None:
+                    conversation.status = "opted_out"
+                    conversation.pending_action = None
+                    self._save_message(
+                        db,
+                        conversation=conversation,
+                        role="agent",
+                        text=reply,
+                        actor="agent",
+                        event_type="message_sent",
+                    )
+                    db.commit()
+            return [reply]
+
+        with self._session_factory() as db:
+            shipment = db.scalar(
+                select(Shipment).where(Shipment.tenant_hash == tenant_hash, Shipment.awb == awb)
+            )
+            if shipment is None:
+                shipment = Shipment(tenant_hash=tenant_hash, awb=awb, status="open")
+            messages = list(
+                db.scalars(
+                    select(ConversationMessage)
+                    .where(ConversationMessage.conversation_id == conversation_id)
+                    .order_by(ConversationMessage.created_at.asc(), ConversationMessage.id.asc())
+                ).all()
+            )
+            system_prompt = build_system_prompt(
+                shipment=shipment,
+                pending_action=pending_action,
+                today_ist=effective_today,
+            )
+            history = [{"role": m.role, "content": m.masked_content} for m in messages]
+            default_city = (
+                str(shipment.address.get("city") or "") if isinstance(shipment.address, dict) else ""
+            )
+
+        llm_result = await self._llm_client.decide_turn(system_prompt, history)
+        decision = llm_result.decision
+        reply_lang = decision.detected_language
+        reply = decision.reply_text
+        masked_reply: str | None = None
+        new_status: str | None = None
+        new_pending: dict[str, Any] | None = pending_action
+        guard_triggered = False
+
+        if decision.intent == "opt_out":
+            await self._writeback_service.execute_opt_out(
+                awb,
+                api_key=effective_key,
+                actor="customer",
+                conversation_id=conversation_id,
+                trigger_text=mask_pii(text),
+            )
+            new_status = "opted_out"
+            new_pending = None
+            reply = policy_reply("opt_out", reply_lang)
+        elif decision.intent == "close_politely":
+            self._writeback_service.mark_closed_politely(
+                awb,
+                reason="abusive_or_upset_customer",
+                api_key=effective_key,
+                actor="agent",
+                conversation_id=conversation_id,
+            )
+            new_status = "closed_politely"
+            new_pending = None
+        elif decision.intent == "no_promise":
+            reply = policy_reply("no_promise", reply_lang)
+        elif decision.intent == "reject_pending":
+            new_pending = None
+        elif decision.intent == "confirm_pending" and pending_action is not None:
+            res, reply = await self._execute_pending(
+                awb=awb,
+                pending=pending_action,
+                language=reply_lang,
+                api_key=effective_key,
+                conversation_id=conversation_id,
+                today_ist=effective_today,
+            )
+            if res.ok:
+                new_status = "resolved"
+                new_pending = None
+            elif not res.recoverable:
+                new_status = "handed_to_ops"
+                new_pending = None
+        elif decision.intent == "reattempt":
+            if decision.reattempt_date and decision.reattempt_slot:
+                try:
+                    valid_date = validate_reattempt_date(
+                        decision.reattempt_date,
+                        today_ist=effective_today,
+                    )
+                except TMSValidationError as exc:
+                    reply = policy_reply("invalid_date", reply_lang, reason=exc.message)
+                    new_pending = None
+                else:
+                    new_pending = {
+                        "action": "reattempt",
+                        "date": valid_date,
+                        "slot": decision.reattempt_slot,
+                        "note": decision.reattempt_note,
+                    }
+                    reply = policy_reply(
+                        "reattempt_confirm",
+                        reply_lang,
+                        date=valid_date,
+                        slot=decision.reattempt_slot,
+                    )
+        elif decision.intent == "address_update":
+            merged: dict[str, Any] = (
+                dict(pending_action)
+                if pending_action and pending_action.get("action") == "address_update"
+                else {"action": "address_update"}
+            )
+            if decision.address_line1:
+                merged["line1"] = decision.address_line1.strip()
+            if decision.address_landmark:
+                merged["landmark"] = decision.address_landmark.strip()
+            if decision.address_city:
+                merged["city"] = decision.address_city.strip()
+            elif not merged.get("city") and default_city:
+                merged["city"] = default_city
+
+            if decision.address_pincode:
+                candidate_pin = decision.address_pincode.strip()
+                serviceable, pin_error = await self._writeback_service.verify_pincode(
+                    awb,
+                    candidate_pin,
+                    api_key=effective_key,
+                    actor="agent",
+                    conversation_id=conversation_id,
+                )
+                if not serviceable:
+                    merged.pop("pincode", None)
+                    merged["pincode_verified"] = False
+                    new_pending = merged
+                    reply = policy_reply(
+                        "invalid_pincode",
+                        reply_lang,
+                        reason=pin_error or "Invalid pincode",
+                    )
+                else:
+                    merged["pincode"] = candidate_pin
+                    merged["pincode_verified"] = True
+                    new_pending = merged
+            else:
+                new_pending = merged
+
+            if (
+                new_pending.get("line1")
+                and new_pending.get("landmark")
+                and new_pending.get("pincode")
+                and new_pending.get("pincode_verified")
+            ):
+                reply = policy_reply(
+                    "address_confirm",
+                    reply_lang,
+                    line1=str(new_pending["line1"]),
+                    landmark=str(new_pending["landmark"]),
+                    city=str(new_pending.get("city") or default_city or ""),
+                    pincode=str(new_pending["pincode"]),
+                )
+                masked_reply = policy_reply(
+                    "address_confirm",
+                    reply_lang,
+                    line1="[ADDRESS]",
+                    landmark=str(new_pending["landmark"]),
+                    city=str(new_pending.get("city") or default_city or ""),
+                    pincode=str(new_pending["pincode"]),
+                )
+        elif decision.intent == "prepaid":
+            new_pending = {"action": "prepaid"}
+            reply = policy_reply("prepaid_confirm", reply_lang)
+        elif decision.intent == "rto":
+            reason = decision.rto_reason or "customer_refused"
+            new_pending = {"action": "rto", "reason": reason}
+            reply = policy_reply("rto_confirm", reply_lang)
+
+        if contains_prohibited_promise(reply):
+            guard_triggered = True
+            reply = policy_reply("no_promise", reply_lang)
+            masked_reply = None
+
+        turn_cost_inr = estimate_cost_inr(
+            llm_result.input_tokens,
+            llm_result.output_tokens,
+            self._usd_to_inr,
+        )
+
+        with self._session_factory() as db:
+            conversation = db.get(Conversation, conversation_id)
+            if conversation is not None:
+                conversation.language = reply_lang
+                conversation.pending_action = new_pending
+                if new_status is not None:
+                    conversation.status = new_status
+                conversation.total_input_tokens += llm_result.input_tokens
+                conversation.total_output_tokens += llm_result.output_tokens
+                conversation.estimated_cost_inr = round(
+                    conversation.estimated_cost_inr + turn_cost_inr,
+                    6,
+                )
+                if guard_triggered:
+                    append_event(
+                        db,
+                        tenant_hash=conversation.tenant_hash,
+                        awb=conversation.awb,
+                        event_type="validation_failed",
+                        actor="system",
+                        conversation_id=conversation.id,
+                        payload={"action": "no_promise_guard", "reason": "prohibited_promise"},
+                    )
+                self._save_message(
+                    db,
+                    conversation=conversation,
+                    role="agent",
+                    text=reply,
+                    actor="agent",
+                    event_type="message_sent",
+                    masked_text=masked_reply,
+                )
+                db.commit()
+
+        return [reply]
+
+    def send_reminder(
+        self,
+        conversation_id: uuid.UUID,
+        *,
+        api_key: str | None = None,
+    ) -> list[str]:
+        effective_key = self._resolve_key(conversation_id, api_key)
+        with self._session_factory() as db:
+            conversation = db.get(Conversation, conversation_id)
+            if conversation is None:
+                raise LookupError(f"Conversation {conversation_id} not found")
+            shipment = db.scalar(
+                select(Shipment).where(
+                    Shipment.tenant_hash == conversation.tenant_hash,
+                    Shipment.awb == conversation.awb,
+                )
+            )
+            if (
+                conversation.status != "active"
+                or (shipment is not None and (shipment.opted_out or shipment.human_takeover))
+            ):
+                return []
+
+            if conversation.reminder_count >= 1:
+                awb = conversation.awb
+                conversation.status = "handed_to_ops"
+                conversation.pending_action = None
+                db.commit()
+                self._writeback_service.mark_needs_human(
+                    awb,
+                    reason="no_reply_after_reminder",
+                    api_key=effective_key,
+                    actor="system",
+                    conversation_id=conversation_id,
+                )
+                return []
+
+            language = resolve_language(conversation.language)
+            brand = shipment.brand if shipment is not None and shipment.brand else "Dellivery"
+            reminder_text = policy_reply("reminder", language, brand=brand)
+            conversation.reminder_count = 1
+            self._save_message(
+                db,
+                conversation=conversation,
+                role="agent",
+                text=reminder_text,
+                actor="agent",
+                event_type="reminder_sent",
+            )
+            db.commit()
+            return [reminder_text]

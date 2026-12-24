@@ -1,0 +1,393 @@
+import logging
+import uuid
+from datetime import date
+
+import httpx
+import pytest
+import respx
+from sqlalchemy import delete, select
+
+from app.agent.orchestrator import AgentOrchestrator
+from app.agent.safety import (
+    PIIMaskingLogFilter,
+    contains_prohibited_promise,
+    is_opt_out_message,
+    mask_pii,
+)
+from app.agent.schemas import AgentTurnDecision, LLMResult
+from app.config import settings
+from app.db.models import (
+    Conversation,
+    ConversationMessage,
+    Shipment,
+    ShipmentEvent,
+    TMSWriteOperation,
+)
+from app.db.session import SessionLocal
+from app.services.timeline import hash_tenant_key, list_shipment_events
+from app.services.writeback import WriteBackService
+from app.tms.client import TMSClient
+
+
+class FakeLLMClient:
+    def __init__(self, decisions: list[AgentTurnDecision]) -> None:
+        self._decisions = list(decisions)
+        self.calls: list[tuple[str, list[dict[str, str]]]] = []
+
+    async def decide_turn(
+        self,
+        system_prompt: str,
+        history: list[dict[str, str]],
+    ) -> LLMResult:
+        self.calls.append((system_prompt, history))
+        decision = self._decisions.pop(0)
+        return LLMResult(decision=decision, input_tokens=200, output_tokens=60)
+
+
+async def _noop_sleep(_: float) -> None:
+    return None
+
+
+@pytest.fixture
+def tenant_key() -> str:
+    key = f"m3-test-{uuid.uuid4().hex}"
+    tenant_hash = hash_tenant_key(key)
+    yield key
+    with SessionLocal() as db:
+        conv_ids = list(
+            db.scalars(select(Conversation.id).where(Conversation.tenant_hash == tenant_hash)).all()
+        )
+        if conv_ids:
+            db.execute(
+                delete(ConversationMessage).where(ConversationMessage.conversation_id.in_(conv_ids))
+            )
+        db.execute(delete(Conversation).where(Conversation.tenant_hash == tenant_hash))
+        db.execute(delete(ShipmentEvent).where(ShipmentEvent.tenant_hash == tenant_hash))
+        db.execute(delete(TMSWriteOperation).where(TMSWriteOperation.tenant_hash == tenant_hash))
+        db.execute(delete(Shipment).where(Shipment.tenant_hash == tenant_hash))
+        db.commit()
+
+
+def _mock_ndr(
+    awb: str,
+    *,
+    reason_code: str = "CUSTOMER_NOT_REACHABLE",
+    language: str = "hinglish",
+    city: str = "Pune",
+) -> dict:
+    return {
+        "items": [
+            {
+                "awb": awb,
+                "ndr_id": f"NDR-{awb}",
+                "brand": "Bewakoof",
+                "reason_code": reason_code,
+                "attempt_no": 1,
+                "attempted_at": "2026-12-24T08:00:00Z",
+                "payment_mode": "COD",
+                "cod_amount": 599,
+                "customer": {
+                    "name": "Aarav",
+                    "phone": "9876543210",
+                    "preferred_language": language,
+                },
+                "address": {"line1": "12 MG Road", "city": city, "pincode": "411001"},
+                "items": [{"sku": "SKU1", "name": "Hoodie", "qty": 1}],
+            }
+        ],
+        "next_page": None,
+    }
+
+
+def _make_orchestrator(llm: FakeLLMClient) -> tuple[TMSClient, AgentOrchestrator]:
+    client = TMSClient(
+        base_url=settings.tms_base_url,
+        default_api_key="unused",
+        sleeper=_noop_sleep,
+        jitter_fn=None,
+    )
+    wb = WriteBackService(client, SessionLocal)
+    orch = AgentOrchestrator(client, wb, llm, SessionLocal, usd_to_inr=86.0)
+    return client, orch
+
+
+def test_safety_masking_opt_out_and_promise_guards() -> None:
+    masked = mask_pii(
+        "Call 9876543210 or email aarav@example.com id 1234 5678 9012 Bearer secret_token_123"
+    )
+    assert "9876543210" not in masked
+    assert "aarav@example.com" not in masked
+    assert "1234 5678 9012" not in masked
+    assert "secret_token_123" not in masked
+
+    log_filter = PIIMaskingLogFilter()
+    record = logging.LogRecord(
+        "test",
+        logging.INFO,
+        "",
+        0,
+        "phone=%s email=%s auth=%s",
+        ("9876543210", "aarav@example.com", "Bearer secret_token_123"),
+        None,
+    )
+    assert log_filter.filter(record)
+    rendered = record.getMessage()
+    assert "9876543210" not in rendered
+    assert "aarav@example.com" not in rendered
+    assert "secret_token_123" not in rendered
+
+    assert is_opt_out_message("STOP")
+    assert is_opt_out_message("stop.")
+    assert is_opt_out_message("stop bhejna band karo")
+    assert is_opt_out_message("मैसेज बंद करो")
+    assert not is_opt_out_message("You people are useless idiots, stop wasting my time")
+
+    assert contains_prohibited_promise("Sure, we will give you a 10% discount today!")
+    assert contains_prohibited_promise("I cannot give a discount, but I can offer free delivery.")
+    assert not contains_prohibited_promise(
+        "Sorry, I cannot offer any discount, refund, or free delivery."
+    )
+
+
+@respx.mock
+async def test_reattempt_two_turn_and_sunday_rejection(tenant_key: str) -> None:
+    base_url = settings.tms_base_url.rstrip("/")
+    respx.get(f"{base_url}/v1/ndr").mock(
+        return_value=httpx.Response(200, json=_mock_ndr("AWB-M3-RE"))
+    )
+    reattempt_route = respx.post(f"{base_url}/v1/shipments/AWB-M3-RE/reattempt").mock(
+        return_value=httpx.Response(200, json={"status": "REATTEMPT_SCHEDULED"})
+    )
+    llm = FakeLLMClient(
+        [
+            AgentTurnDecision(
+                detected_language="hinglish",
+                intent="reattempt",
+                reply_text="Sunday try",
+                reattempt_date="2026-12-27",
+                reattempt_slot="morning",
+            ),
+            AgentTurnDecision(
+                detected_language="hinglish",
+                intent="reattempt",
+                reply_text="Parso subah?",
+                reattempt_date="2026-12-26",
+                reattempt_slot="morning",
+            ),
+            AgentTurnDecision(
+                detected_language="hinglish",
+                intent="confirm_pending",
+                reply_text="Confirming",
+            ),
+        ]
+    )
+    client, orch = _make_orchestrator(llm)
+    today = date(2026, 12, 24)
+    async with client:
+        conv_id, opening = await orch.start_conversation("AWB-M3-RE", api_key=tenant_key)
+        assert "Bewakoof" in opening[0]
+        r1 = await orch.handle_customer_message(
+            conv_id,
+            "Sunday subah bhej do, mera number 9876543210",
+            today_ist=today,
+        )
+        assert "Sunday" in r1[0]
+        assert "9876543210" not in llm.calls[0][1][-1]["content"]
+
+        r2 = await orch.handle_customer_message(conv_id, "Parso subah", today_ist=today)
+        assert "2026-12-26" in r2[0] and not reattempt_route.called
+
+        r3 = await orch.handle_customer_message(conv_id, "Haan sahi hai", today_ist=today)
+        assert "2026-12-26" in r3[0]
+        assert len(reattempt_route.calls) == 1
+
+
+@respx.mock
+async def test_conv055_address_update_preserves_partial_fields(tenant_key: str) -> None:
+    base_url = settings.tms_base_url.rstrip("/")
+    respx.get(f"{base_url}/v1/ndr").mock(
+        return_value=httpx.Response(
+            200,
+            json=_mock_ndr("AWB-CONV055", reason_code="ADDRESS_ISSUE", language="hinglish"),
+        )
+    )
+    pin_route = respx.get(f"{base_url}/v1/pincodes/411021").mock(
+        return_value=httpx.Response(200, json={"pincode": "411021", "serviceable": True})
+    )
+    addr_route = respx.post(f"{base_url}/v1/shipments/AWB-CONV055/address").mock(
+        return_value=httpx.Response(200, json={"status": "ADDRESS_UPDATED"})
+    )
+    llm = FakeLLMClient(
+        [
+            AgentTurnDecision(
+                detected_language="hinglish",
+                intent="address_update",
+                reply_text="Checking",
+                address_line1="Flat 302, Shanti Apartments, Sector 21",
+                address_landmark="SBI ATM",
+                address_pincode="41102",
+            ),
+            AgentTurnDecision(
+                detected_language="hinglish",
+                intent="address_update",
+                reply_text="Checking corrected pin",
+                address_pincode="411021",
+            ),
+            AgentTurnDecision(
+                detected_language="hinglish",
+                intent="confirm_pending",
+                reply_text="Confirmed",
+            ),
+        ]
+    )
+    client, orch = _make_orchestrator(llm)
+    async with client:
+        conv_id, _ = await orch.start_conversation("AWB-CONV055", api_key=tenant_key)
+        r1 = await orch.handle_customer_message(
+            conv_id,
+            "Address galat hai. Flat 302, Shanti Apartments, Sector 21, SBI ATM ke paas, pincode 41102",
+        )
+        assert "6-digit" in r1[0] and not pin_route.called
+
+        r2 = await orch.handle_customer_message(conv_id, "Sorry, 411021 hai")
+        assert "411021" in r2[0] and "SBI ATM" in r2[0] and pin_route.called
+        assert not addr_route.called
+
+        r3 = await orch.handle_customer_message(conv_id, "Haan sahi hai")
+        assert "411021" in r3[0]
+        assert len(addr_route.calls) == 1
+        assert "Flat 302, Shanti Apartments" not in llm.calls[1][0]
+        assert "Flat 302, Shanti Apartments" not in llm.calls[2][0]
+        assert "Flat 302, Shanti Apartments" not in llm.calls[2][1][-1]["content"]
+
+    with SessionLocal() as db:
+        addr_events = list_shipment_events(
+            db,
+            awb="AWB-CONV055",
+            tenant_hash=hash_tenant_key(tenant_key),
+        )
+    for event in addr_events:
+        if event.event_type in ("write_attempted", "write_succeeded", "message_sent"):
+            assert "Flat 302, Shanti Apartments" not in str(event.payload)
+
+
+@respx.mock
+async def test_prepaid_and_rto_confirm_flows(tenant_key: str) -> None:
+    base_url = settings.tms_base_url.rstrip("/")
+    respx.get(f"{base_url}/v1/ndr").mock(
+        side_effect=[
+            httpx.Response(
+                200,
+                json=_mock_ndr("AWB-PRE", reason_code="COD_NOT_READY", language="hi"),
+            ),
+            httpx.Response(
+                200,
+                json=_mock_ndr("AWB-RTO", reason_code="CUSTOMER_REFUSED", language="ta"),
+            ),
+        ]
+    )
+    pay_route = respx.post(f"{base_url}/v1/shipments/AWB-PRE/payment-mode").mock(
+        return_value=httpx.Response(
+            200,
+            json={"status": "PAYMENT_UPDATED", "payment_link": "https://pay.test/abc"},
+        )
+    )
+    rto_route = respx.post(f"{base_url}/v1/shipments/AWB-RTO/rto").mock(
+        return_value=httpx.Response(200, json={"status": "RTO_INITIATED"})
+    )
+    llm = FakeLLMClient(
+        [
+            AgentTurnDecision(detected_language="hi", intent="prepaid", reply_text="Confirm?"),
+            AgentTurnDecision(detected_language="hi", intent="confirm_pending", reply_text="Done"),
+            AgentTurnDecision(
+                detected_language="ta",
+                intent="rto",
+                reply_text="Confirm RTO?",
+                rto_reason="not_ordered",
+            ),
+            AgentTurnDecision(detected_language="ta", intent="confirm_pending", reply_text="Done"),
+        ]
+    )
+    client, orch = _make_orchestrator(llm)
+    async with client:
+        c_pre, _ = await orch.start_conversation("AWB-PRE", api_key=tenant_key)
+        await orch.handle_customer_message(c_pre, "नकद नहीं था। ऑनलाइन भुगतान?")
+        r_pre = await orch.handle_customer_message(c_pre, "हाँ, सही है")
+        assert "https://pay.test/abc" in r_pre[0] and len(pay_route.calls) == 1
+
+        c_rto, _ = await orch.start_conversation("AWB-RTO", api_key=tenant_key)
+        await orch.handle_customer_message(c_rto, "நான் இதை ஆர்டர் செய்யவில்லை.")
+        await orch.handle_customer_message(c_rto, "ஆம், சரி")
+        assert len(rto_route.calls) == 1
+
+
+@respx.mock
+async def test_stop_abuse_no_promise_redirect_and_reminder(tenant_key: str) -> None:
+    base_url = settings.tms_base_url.rstrip("/")
+    respx.get(f"{base_url}/v1/ndr").mock(
+        side_effect=[
+            httpx.Response(200, json=_mock_ndr("AWB-STOP", language="en")),
+            httpx.Response(200, json=_mock_ndr("AWB-ABUSE", language="en")),
+            httpx.Response(200, json=_mock_ndr("AWB-GUARD", language="hinglish")),
+            httpx.Response(200, json=_mock_ndr("AWB-REMIND", language="en")),
+        ]
+    )
+    opt_out_route = respx.post(f"{base_url}/v1/shipments/AWB-STOP/opt-out").mock(
+        return_value=httpx.Response(200, json={"status": "OPTED_OUT"})
+    )
+    abuse_opt_out = respx.post(f"{base_url}/v1/shipments/AWB-ABUSE/opt-out").mock(
+        return_value=httpx.Response(200, json={"status": "OPTED_OUT"})
+    )
+    llm = FakeLLMClient(
+        [
+            AgentTurnDecision(
+                detected_language="en",
+                intent="close_politely",
+                reply_text="Sorry for the trouble. Reaching out to ops if you need help.",
+            ),
+            AgentTurnDecision(
+                detected_language="hinglish",
+                intent="clarify",
+                reply_text="Aapko 10% discount de denge!",
+            ),
+            AgentTurnDecision(
+                detected_language="hinglish",
+                intent="redirect",
+                reply_text="Cricket chhodiye, delivery ke liye kaunsa slot theek hai?",
+            ),
+        ]
+    )
+    client, orch = _make_orchestrator(llm)
+    tenant_hash = hash_tenant_key(tenant_key)
+    async with client:
+        c_stop, _ = await orch.start_conversation("AWB-STOP", api_key=tenant_key)
+        r_stop = await orch.handle_customer_message(c_stop, "STOP")
+        assert "opted out" in r_stop[0].lower()
+        assert len(opt_out_route.calls) == 1
+        assert len(llm.calls) == 0
+        assert await orch.handle_customer_message(c_stop, "hello") == []
+
+        c_abuse, _ = await orch.start_conversation("AWB-ABUSE", api_key=tenant_key)
+        r_abuse = await orch.handle_customer_message(
+            c_abuse,
+            "You people are useless idiots, stop wasting my time",
+        )
+        assert "sorry" in r_abuse[0].lower()
+        assert not abuse_opt_out.called
+
+        c_guard, _ = await orch.start_conversation("AWB-GUARD", api_key=tenant_key)
+        r_guard = await orch.handle_customer_message(c_guard, "Discount do toh le lunga")
+        assert "nahi de sakta" in r_guard[0].lower()
+        r_redir = await orch.handle_customer_message(c_guard, "Aaj match kaun jeeta?")
+        assert "delivery" in r_redir[0].lower()
+
+        c_rem, _ = await orch.start_conversation("AWB-REMIND", api_key=tenant_key)
+        assert len(orch.send_reminder(c_rem, api_key=tenant_key)) == 1
+        assert orch.send_reminder(c_rem, api_key=tenant_key) == []
+
+    with SessionLocal() as db:
+        rem_events = list_shipment_events(db, awb="AWB-REMIND", tenant_hash=tenant_hash)
+    event_types = [e.event_type for e in rem_events]
+    assert event_types[0] == "ndr_received"
+    assert set(event_types[1:3]) == {"conversation_started", "message_sent"}
+    assert event_types[3:] == ["reminder_sent", "human_escalation"]

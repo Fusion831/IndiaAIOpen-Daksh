@@ -6,6 +6,9 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.agent.llm import GeminiLLMClient
+from app.agent.orchestrator import AgentOrchestrator
+from app.agent.safety import install_pii_log_filter
 from app.config import Settings, settings
 from app.db.session import SessionLocal, check_db_connection
 from app.routers import eval_hooks, shipments
@@ -31,6 +34,7 @@ def check_redis_connection() -> bool:
 
 def create_app(app_settings: Settings | None = None) -> FastAPI:
     active_settings = settings if app_settings is None else app_settings
+    install_pii_log_filter(active_settings.log_masked_text)
 
     @asynccontextmanager
     async def lifespan(fastapi_app: FastAPI) -> AsyncIterator[None]:
@@ -42,8 +46,21 @@ def create_app(app_settings: Settings | None = None) -> FastAPI:
             backoff_base_seconds=active_settings.tms_backoff_base_seconds,
             backoff_max_seconds=active_settings.tms_backoff_max_seconds,
         )
+        writeback_service = WriteBackService(client, SessionLocal)
+        llm_client = GeminiLLMClient(
+            api_key=active_settings.gemini_api_key,
+            model=active_settings.gemini_model,
+        )
+        orchestrator = AgentOrchestrator(
+            client,
+            writeback_service,
+            llm_client,
+            SessionLocal,
+            usd_to_inr=active_settings.usd_to_inr,
+        )
         fastapi_app.state.tms_client = client
-        fastapi_app.state.writeback_service = WriteBackService(client, SessionLocal)
+        fastapi_app.state.writeback_service = writeback_service
+        fastapi_app.state.agent_orchestrator = orchestrator
         try:
             yield
         finally:

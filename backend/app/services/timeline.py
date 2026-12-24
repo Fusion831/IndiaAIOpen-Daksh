@@ -11,6 +11,7 @@ from app.db.models import ShipmentEvent
 
 SECRET_KEYS = frozenset({"tms_api_key", "api_key", "authorization", "token"})
 PHONE_KEYS = frozenset({"phone", "customer_phone"})
+ADDRESS_KEYS = frozenset({"line1", "address_line1", "street"})
 
 
 def hash_tenant_key(api_key: str | None = None) -> str:
@@ -29,6 +30,8 @@ def sanitize_event_payload(payload: dict[str, Any] | None) -> dict[str, Any]:
         if lower_key in PHONE_KEYS and isinstance(value, str):
             digits = re.sub(r"\D", "", value)
             cleaned[key] = f"{'*' * max(len(digits) - 4, 0)}{digits[-4:]}" if digits else ""
+        elif lower_key in ADDRESS_KEYS and isinstance(value, str):
+            cleaned[key] = "[ADDRESS]" if value.strip() else ""
         elif isinstance(value, dict):
             cleaned[key] = sanitize_event_payload(value)
         else:
