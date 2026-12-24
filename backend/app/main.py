@@ -11,7 +11,7 @@ from app.agent.orchestrator import AgentOrchestrator
 from app.agent.safety import install_pii_log_filter
 from app.config import Settings, settings
 from app.db.session import SessionLocal, check_db_connection
-from app.routers import eval_hooks, shipments
+from app.routers import eval_hooks, ops, shipments
 from app.services.writeback import WriteBackService
 from app.tms.client import TMSClient
 
@@ -97,6 +97,8 @@ def create_app(app_settings: Settings | None = None) -> FastAPI:
         return JSONResponse(status_code=200 if healthy else 503, content=payload)
 
     fastapi_app.include_router(shipments.router)
+    fastapi_app.include_router(ops.ops_router)
+    fastapi_app.include_router(ops.webhook_router)
     if active_settings.enable_eval_hooks:
         fastapi_app.include_router(eval_hooks.router)
 
