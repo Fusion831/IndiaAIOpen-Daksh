@@ -1,4 +1,6 @@
 import type {
+  BrandConfigUpdate,
+  BrandPolicy,
   HealthResponse,
   ManualActionPayload,
   OpsMetrics,
@@ -113,4 +115,18 @@ export function executeManualAction(
       body: JSON.stringify(payload),
     },
   )
+}
+
+export function fetchBrands(): Promise<BrandPolicy[]> {
+  return requestJson<BrandPolicy[]>('/api/ops/brands')
+}
+
+export function updateBrandConfig(
+  brand: string,
+  payload: BrandConfigUpdate,
+): Promise<BrandPolicy> {
+  return requestJson<BrandPolicy>(`/api/ops/brands/${encodeURIComponent(brand)}`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  })
 }

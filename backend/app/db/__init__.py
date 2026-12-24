@@ -1,4 +1,5 @@
 from app.db.models import (
+    BrandConfig,
     Conversation,
     ConversationMessage,
     Shipment,
@@ -9,6 +10,7 @@ from app.db.session import Base, SessionLocal, check_db_connection, engine, get_
 
 __all__ = [
     "Base",
+    "BrandConfig",
     "Conversation",
     "ConversationMessage",
     "SessionLocal",

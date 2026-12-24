@@ -126,3 +126,21 @@ export interface ShipmentFilters {
   human_takeover?: boolean
   search?: string
 }
+
+export type BrandAction = 'reattempt' | 'address' | 'payment_mode' | 'rto' | 'opt_out'
+export type BrandTone = 'friendly' | 'warm_professional' | 'formal' | 'empathetic'
+export type LanguageCode = 'en' | 'hinglish' | 'hi' | 'ta'
+
+export interface BrandPolicy {
+  brand: string
+  tone: BrandTone
+  allowed_actions: BrandAction[]
+  languages: LanguageCode[]
+  is_custom: boolean
+}
+
+export interface BrandConfigUpdate {
+  tone: BrandTone
+  allowed_actions: BrandAction[]
+  languages: LanguageCode[]
+}

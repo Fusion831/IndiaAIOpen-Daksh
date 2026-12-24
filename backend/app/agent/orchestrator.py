@@ -22,6 +22,7 @@ from app.agent.schemas import LanguageCode
 from app.config import settings
 from app.db.models import Conversation, ConversationMessage, Shipment
 from app.db.session import SessionLocal
+from app.services.brand_config import get_brand_policy
 from app.services.timeline import append_event, hash_tenant_key
 from app.services.writeback import WriteBackResult, WriteBackService
 from app.tms.client import TMSClient
@@ -98,13 +99,17 @@ class AgentOrchestrator:
             source=source,
         )
         customer = ndr.customer or {}
-        language = resolve_language(
+        raw_lang = resolve_language(
             str(customer["preferred_language"]) if customer.get("preferred_language") else None
         )
-        opening_text = build_opening_message(ndr, language)
         tenant_hash = hash_tenant_key(api_key)
 
         with self._session_factory() as db:
+            brand_policy = get_brand_policy(db, ndr.brand)
+            language: LanguageCode = (
+                raw_lang if raw_lang in brand_policy.languages else brand_policy.languages[0]
+            )
+            opening_text = build_opening_message(ndr, language)
             conversation = Conversation(
                 tenant_hash=tenant_hash,
                 awb=ndr.awb,
@@ -290,24 +295,38 @@ class AgentOrchestrator:
                     .order_by(ConversationMessage.created_at.asc(), ConversationMessage.id.asc())
                 ).all()
             )
+            brand_policy = get_brand_policy(db, shipment.brand)
             system_prompt = build_system_prompt(
                 shipment=shipment,
                 pending_action=pending_action,
                 today_ist=effective_today,
+                brand_policy=brand_policy,
             )
             history = [{"role": m.role, "content": m.masked_content} for m in messages]
             default_city = (
                 str(shipment.address.get("city") or "") if isinstance(shipment.address, dict) else ""
             )
+            brand_name = shipment.brand or "this brand"
 
         llm_result = await self._llm_client.decide_turn(system_prompt, history)
         decision = llm_result.decision
-        reply_lang = decision.detected_language
+        reply_lang: LanguageCode = (
+            decision.detected_language
+            if decision.detected_language in brand_policy.languages
+            else brand_policy.languages[0]
+        )
         reply = decision.reply_text
         masked_reply: str | None = None
         new_status: str | None = None
         new_pending: dict[str, Any] | None = pending_action
         guard_triggered = False
+        intent_to_brand_action = {
+            "reattempt": "reattempt",
+            "address_update": "address",
+            "prepaid": "payment_mode",
+            "rto": "rto",
+        }
+        requested_action = intent_to_brand_action.get(decision.intent)
 
         if decision.intent == "opt_out":
             await self._writeback_service.execute_opt_out(
@@ -349,6 +368,25 @@ class AgentOrchestrator:
             elif not res.recoverable:
                 new_status = "handed_to_ops"
                 new_pending = None
+        elif requested_action is not None and requested_action not in brand_policy.allowed_actions:
+            new_pending = None
+            reply = policy_reply(
+                "action_disallowed",
+                reply_lang,
+                action=requested_action,
+                brand=brand_name,
+            )
+            with self._session_factory() as db:
+                append_event(
+                    db,
+                    tenant_hash=tenant_hash,
+                    awb=awb,
+                    event_type="validation_failed",
+                    actor="system",
+                    conversation_id=conversation_id,
+                    payload={"action": requested_action, "brand": brand_name, "error": "disallowed"},
+                )
+                db.commit()
         elif decision.intent == "reattempt":
             if decision.reattempt_date and decision.reattempt_slot:
                 try:

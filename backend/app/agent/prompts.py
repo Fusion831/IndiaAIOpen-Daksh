@@ -4,6 +4,7 @@ from typing import Any
 
 from app.agent.schemas import LanguageCode
 from app.db.models import Shipment
+from app.services.brand_config import BrandPolicy
 from app.tms.models import NDREvent
 
 OPENING_TEMPLATES: dict[str, dict[LanguageCode, str]] = {
@@ -196,6 +197,12 @@ POLICY_TEMPLATES: dict[str, dict[LanguageCode, str]] = {
         "hi": "हो गया! आपके ऑर्डर के लिए वापसी (RTO) शुरू कर दी गई है।",
         "ta": "முடிந்தது! உங்கள் ஆர்டருக்கான திரும்பப் பெறுதல் (RTO) தொடங்கப்பட்டுள்ளது.",
     },
+    "action_disallowed": {
+        "en": "Sorry, {action} is not enabled for {brand}. Please contact our support team or choose another option.",
+        "hinglish": "Sorry, {brand} ke liye {action} option available nahi hai. Kripya support team se sampark karein ya doosra option chuniye.",
+        "hi": "क्षमा करें, {brand} के लिए {action} विकल्प उपलब्ध नहीं है। कृपया सपोर्ट टीम से संपर्क करें या अन्य विकल्प चुनें।",
+        "ta": "மன்னிக்கவும், {brand} ஆர்டருக்கு {action} வசதி இல்லை. எங்கள் ஆதரவு குழுவைத் தொடர்பு கொள்ளவும் அல்லது வேறு விருப்பத்தைத் தேர்ந்தெடுக்கவும்.",
+    },
 }
 
 
@@ -225,6 +232,7 @@ def build_system_prompt(
     shipment: Shipment,
     pending_action: dict[str, Any] | None,
     today_ist: date,
+    brand_policy: BrandPolicy | None = None,
 ) -> str:
     date_lines = []
     for offset in range(4):
@@ -249,9 +257,25 @@ def build_system_prompt(
             "pincode_verified": bool(pending_action.get("pincode_verified")),
         }
 
+    tone = brand_policy.tone if brand_policy is not None else "warm_professional"
+    allowed_actions = (
+        ", ".join(brand_policy.allowed_actions)
+        if brand_policy is not None
+        else "reattempt, address, payment_mode, rto, opt_out"
+    )
+    allowed_languages = (
+        ", ".join(brand_policy.languages)
+        if brand_policy is not None
+        else "en, hinglish, hi, ta"
+    )
+
     return (
         "You are Dellivery's NDR rescue assistant helping resolve a failed COD delivery over chat.\n"
         "Respond strictly as JSON matching the AgentTurnDecision schema.\n\n"
+        f"Brand Policy:\n"
+        f"- Tone: {tone}\n"
+        f"- Allowed actions: {allowed_actions}\n"
+        f"- Allowed languages: {allowed_languages}\n\n"
         f"Shipment Context (no PII):\n"
         f"- Brand: {shipment.brand or 'Unknown'}\n"
         f"- Failure reason: {shipment.reason_code or 'CUSTOMER_NOT_REACHABLE'}\n"

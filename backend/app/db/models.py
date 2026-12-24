@@ -229,3 +229,29 @@ class ConversationMessage(Base):
         nullable=False,
         server_default=func.now(),
     )
+
+
+class BrandConfig(Base):
+    __tablename__ = "brand_configs"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    brand: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    tone: Mapped[str] = mapped_column(Text, nullable=False, default="warm_professional")
+    allowed_actions: Mapped[list[str]] = mapped_column(JSONB, nullable=False)
+    languages: Mapped[list[str]] = mapped_column(JSONB, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )

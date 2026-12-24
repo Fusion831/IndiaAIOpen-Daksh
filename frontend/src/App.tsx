@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
   executeManualAction,
+  fetchBrands,
   fetchHealth,
   fetchMetrics,
   fetchShipmentDetail,
@@ -11,7 +12,9 @@ import {
   startConversation,
   syncOpenNdrs,
 } from './api'
+import BrandConfigPanel from './BrandConfigPanel'
 import type {
+  BrandPolicy,
   HealthResponse,
   ManualActionPayload,
   OpsFilterFacets,
@@ -22,6 +25,7 @@ import type {
 } from './types'
 
 type ActiveTab = 'conversation' | 'timeline' | 'override'
+type AppView = 'queue' | 'brands'
 
 const STATUS_STYLES: Record<string, string> = {
   open: 'bg-slate-700/60 text-slate-200 border-slate-600/50',
@@ -85,6 +89,8 @@ export default function App() {
   const [selectedAwb, setSelectedAwb] = useState<string | null>(null)
   const [detail, setDetail] = useState<OpsShipmentDetail | null>(null)
   const [activeTab, setActiveTab] = useState<ActiveTab>('conversation')
+  const [view, setView] = useState<AppView>('queue')
+  const [brands, setBrands] = useState<BrandPolicy[]>([])
   const [loading, setLoading] = useState(false)
   const [banner, setBanner] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
 
@@ -108,16 +114,18 @@ export default function App() {
 
   const refreshListAndMetrics = useCallback(async () => {
     try {
-      const [h, m, list] = await Promise.all([
+      const [h, m, list, brandList] = await Promise.all([
         fetchHealth().catch(() => null),
         fetchMetrics(),
         fetchShipments(filters),
+        fetchBrands(),
       ])
       setHealth(h)
       setMetrics(m)
       setShipments(list.items)
       setTotalShipments(list.total)
       setFacets(list.facets)
+      setBrands(brandList)
     } catch (err) {
       showError(err)
     }
@@ -278,6 +286,26 @@ export default function App() {
             <h1 className="text-xl font-bold text-white">Ops Console</h1>
           </div>
           <div className="flex items-center gap-3">
+            <div className="flex rounded-lg border border-slate-700 bg-slate-950 p-0.5 text-xs">
+              <button
+                type="button"
+                onClick={() => setView('queue')}
+                className={`cursor-pointer rounded-md px-2.5 py-1 font-medium transition ${
+                  view === 'queue' ? 'bg-sky-600 text-white' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                NDR Queue
+              </button>
+              <button
+                type="button"
+                onClick={() => setView('brands')}
+                className={`cursor-pointer rounded-md px-2.5 py-1 font-medium transition ${
+                  view === 'brands' ? 'bg-sky-600 text-white' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                Brand Config
+              </button>
+            </div>
             <span
               className={`rounded-full border px-3 py-1 text-xs font-medium ${
                 health?.status === 'ok'
@@ -363,6 +391,20 @@ export default function App() {
           />
         </section>
 
+        {view === 'brands' ? (
+          <BrandConfigPanel
+            brands={brands}
+            onUpdated={(updated) =>
+              setBrands((prev) =>
+                prev.map((item) =>
+                  item.brand.toLowerCase() === updated.brand.toLowerCase() ? updated : item,
+                ),
+              )
+            }
+            onError={showError}
+            onSaved={(text) => setBanner({ kind: 'ok', text })}
+          />
+        ) : (
         <section className="grid gap-5 lg:grid-cols-12">
           <aside className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 lg:col-span-5">
             <div className="mb-3 flex items-center justify-between">
@@ -819,6 +861,7 @@ export default function App() {
             )}
           </section>
         </section>
+        )}
       </main>
     </div>
   )

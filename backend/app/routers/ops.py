@@ -10,8 +10,16 @@ from sqlalchemy.orm import Session
 
 from app.agent.orchestrator import AgentOrchestrator
 from app.agent.safety import mask_pii
+from app.agent.schemas import LanguageCode
 from app.db.models import Conversation, ConversationMessage, Shipment
 from app.db.session import get_db
+from app.services.brand_config import (
+    BrandAction,
+    BrandPolicy,
+    BrandTone,
+    list_brand_policies,
+    upsert_brand_config,
+)
 from app.services.timeline import append_event, hash_tenant_key, list_shipment_events
 from app.services.writeback import WriteBackResult, WriteBackService
 from app.tms.client import TMSClient
@@ -155,6 +163,12 @@ class OpsManualActionRequest(BaseModel):
     pincode: str | None = None
     reason: str | None = None
     override_reason: str | None = None
+
+
+class BrandConfigUpdateRequest(BaseModel):
+    tone: BrandTone
+    allowed_actions: list[BrandAction]
+    languages: list[LanguageCode] = Field(min_length=1)
 
 
 def _latest_conversation(db: Session, tenant_hash: str, awb: str) -> Conversation | None:
@@ -603,6 +617,29 @@ async def execute_ops_action(
         actor="ops_human",
         trigger_text="ops_manual_opt_out",
     )
+
+
+@ops_router.get("/brands", response_model=list[BrandPolicy])
+def get_brand_configs(db: Annotated[Session, Depends(get_db)]) -> list[BrandPolicy]:
+    return list_brand_policies(db)
+
+
+@ops_router.put("/brands/{brand}", response_model=BrandPolicy)
+def update_brand_config(
+    brand: str,
+    payload: BrandConfigUpdateRequest,
+    db: Annotated[Session, Depends(get_db)],
+) -> BrandPolicy:
+    try:
+        return upsert_brand_config(
+            db,
+            brand=brand,
+            tone=payload.tone,
+            allowed_actions=payload.allowed_actions,
+            languages=payload.languages,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @webhook_router.post("/tms")

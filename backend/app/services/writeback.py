@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.db.models import Shipment, TMSWriteOperation
 from app.db.session import SessionLocal
+from app.services.brand_config import get_brand_policy
 from app.services.timeline import append_event, hash_tenant_key
 from app.tms.client import TMSClient
 from app.tms.exceptions import TMSError, TMSValidationError
@@ -244,6 +245,30 @@ class WriteBackService:
         with self._session_factory() as db:
             shipment = self._get_or_create_shipment(db, tenant_hash, awb)
             current_status = shipment.status
+
+            if actor != "ops_human" and action != "opt_out":
+                brand_policy = get_brand_policy(db, shipment.brand)
+                if action not in brand_policy.allowed_actions:
+                    error = f"Action '{action}' is disabled for brand {shipment.brand or 'default'}"
+                    append_event(
+                        db,
+                        tenant_hash=tenant_hash,
+                        awb=awb,
+                        event_type="validation_failed",
+                        actor=actor,
+                        conversation_id=conversation_id,
+                        payload={"action": action, "brand": shipment.brand, "error": error},
+                    )
+                    db.commit()
+                    return WriteBackResult(
+                        ok=False,
+                        action=action,
+                        awb=awb,
+                        idempotency_key=idempotency_key,
+                        shipment_status=shipment.status,
+                        error=error,
+                        recoverable=True,
+                    )
 
             if actor != "ops_human" and not allow_when_opted_out and shipment.opted_out:
                 error = "Customer has opted out of automated actions"
