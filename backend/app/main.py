@@ -50,6 +50,8 @@ def create_app(app_settings: Settings | None = None) -> FastAPI:
         llm_client = GeminiLLMClient(
             api_key=active_settings.gemini_api_key,
             model=active_settings.gemini_model,
+            max_retries=active_settings.gemini_max_retries,
+            max_rpm=active_settings.gemini_max_rpm or None,
         )
         orchestrator = AgentOrchestrator(
             client,

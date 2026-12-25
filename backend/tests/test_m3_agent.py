@@ -11,6 +11,7 @@ from app.agent.orchestrator import AgentOrchestrator
 from app.agent.prompts import build_system_prompt
 from app.agent.safety import (
     PIIMaskingLogFilter,
+    contains_false_confirmation,
     contains_prohibited_promise,
     extract_relative_day_offset,
     is_explicit_confirmation,
@@ -146,11 +147,18 @@ def test_safety_masking_opt_out_and_promise_guards() -> None:
     assert not is_opt_out_message("You people are useless idiots, stop wasting my time")
 
     assert is_explicit_confirmation("Yes, correct")
+    assert is_explicit_confirmation("Yes please")
+    assert is_explicit_confirmation("ok do it")
     assert is_explicit_confirmation("Haan sahi hai")
     assert is_explicit_confirmation("हाँ, सही है")
     assert is_explicit_confirmation("ஆம், சரி")
+    assert is_explicit_confirmation("சரி அனுப்புங்க")
     assert not is_explicit_confirmation("Yes, but change to evening")
+    assert not is_explicit_confirmation("Yes if you give 10% discount")
     assert not is_explicit_confirmation("No, cancel it")
+    assert contains_false_confirmation("Great! We have confirmed your delivery for tomorrow.")
+    assert contains_false_confirmation("Your order has been rescheduled for Friday.")
+    assert not contains_false_confirmation("Please confirm: reschedule delivery for 2026-12-26?")
 
     assert extract_relative_day_offset("Deliver day after tomorrow evening") == 2
     assert extract_relative_day_offset("parso subah theek hai") == 2
@@ -280,6 +288,77 @@ async def test_relative_offset_overrides_hallucinated_date_and_sunday_alt_confir
         assert "Sunday" in rs[0] and "2026-12-28" in rs[0]
         await orch.handle_customer_message(c2, "Yes", today_ist=date(2026, 12, 25))
         assert b'"date":"2026-12-28"' in sun_route.calls[0].request.content
+
+
+@respx.mock
+async def test_hardening_redis_key_persistence_negated_date_and_false_confirm(
+    tenant_key: str,
+) -> None:
+    base_url = settings.tms_base_url.rstrip("/")
+    tenant_hash = hash_tenant_key(tenant_key)
+    respx.get(f"{base_url}/v1/ndr").mock(
+        return_value=httpx.Response(200, json=_mock_ndr("AWB-HARD-1", language="hinglish"))
+    )
+    reattempt_route = respx.post(f"{base_url}/v1/shipments/AWB-HARD-1/reattempt").mock(
+        return_value=httpx.Response(200, json={"status": "REATTEMPT_SCHEDULED"})
+    )
+
+    llm_1 = FakeLLMClient([])
+    client_1, orch_1 = _make_orchestrator(llm_1)
+    async with client_1:
+        conv_id, _ = await orch_1.start_conversation("AWB-HARD-1", api_key=tenant_key)
+
+    llm_2 = FakeLLMClient(
+        [
+            AgentTurnDecision(
+                detected_language="hinglish",
+                intent="clarify",
+                reply_text="Great! We have scheduled your delivery for tomorrow.",
+            ),
+            AgentTurnDecision(
+                detected_language="hinglish",
+                intent="reattempt",
+                reply_text="Parso subah?",
+                reattempt_day_offset=2,
+                reattempt_slot="morning",
+            ),
+        ]
+    )
+    client_2, orch_2 = _make_orchestrator(llm_2)
+    async with client_2:
+        r_false = await orch_2.handle_customer_message(
+            conv_id,
+            "hmm unsure",
+            today_ist=date(2026, 12, 23),
+        )
+        assert "koi change nahi hua" in r_false[0].lower()
+
+        r_neg = await orch_2.handle_customer_message(
+            conv_id,
+            "kal nahi, parso subah",
+            today_ist=date(2026, 12, 23),
+        )
+        assert "2026-12-25" in r_neg[0]
+
+        await orch_2.handle_customer_message(
+            conv_id,
+            "Haan bhej do",
+            today_ist=date(2026, 12, 23),
+        )
+        assert len(reattempt_route.calls) == 1
+        assert (
+            reattempt_route.calls[0].request.headers["Authorization"]
+            == f"Bearer {tenant_key}"
+        )
+        assert b'"date":"2026-12-25"' in reattempt_route.calls[0].request.content
+
+    with SessionLocal() as db:
+        events = list_shipment_events(db, awb="AWB-HARD-1", tenant_hash=tenant_hash)
+    assert any(
+        e.event_type == "validation_failed"
+        and e.payload.get("action") == "false_confirmation_guard"
+        for e in events
+    )
 
 
 @respx.mock

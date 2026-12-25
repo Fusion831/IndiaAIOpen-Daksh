@@ -87,32 +87,89 @@ def mask_pii(text: str) -> str:
     return PHONE_PATTERN.sub("[PHONE]", masked)
 
 
+FALSE_CONFIRMATION_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(
+        r"\b(?:has been|have been|is now|we(?:'ve| have)|order is)\s+"
+        r"(?:scheduled|rescheduled|updated|confirmed|switched|initiated|cancelled|canceled)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(r"\bwe (?:will|'ll) schedule your\b", re.IGNORECASE),
+    re.compile(r"\bdelivery (?:is|has been) (?:scheduled|rescheduled|confirmed)\b", re.IGNORECASE),
+    re.compile(r"(?:शेड्यूल कर दिया|रीशेड्यूल किया जा रहा|अपडेट कर दिया गया|बदल दिया गया|शुरू कर दी गई)"),
+    re.compile(r"(?:உறுதி செய்யப்பட்டுள்ளது|மாற்றப்பட்டுள்ளது|புதுப்பிக்கப்பட்டது|தொடங்கப்பட்டுள்ளது)"),
+)
+
+CONFIRM_EXCLUSIONS = frozenset(
+    {
+        "if",
+        "but",
+        "no",
+        "not",
+        "nope",
+        "never",
+        "cancel",
+        "discount",
+        "refund",
+        "nahi",
+        "nahin",
+        "nhi",
+        "lekin",
+        "agar",
+        "par",
+        "magar",
+        "पर",
+        "लेकिन",
+        "नहीं",
+        "अगर",
+        "ஆனால்",
+        "இல்லை",
+        "வேண்டாம்",
+    }
+)
+
 CONFIRM_PHRASES = frozenset(
     {
         "yes",
         "yes correct",
+        "yes please",
         "yeah",
         "yep",
+        "sure",
         "ok",
         "okay",
+        "ok do it",
         "confirm",
         "confirmed",
         "correct",
+        "ha",
         "haan",
         "haan sahi hai",
         "ha sahi hai",
         "haan ji",
+        "haan bhej do",
+        "haan kar do",
+        "bhej do",
+        "theek",
         "theek hai",
         "sahi hai",
+        "जी",
         "हाँ",
         "हाँ सही है",
         "जी हाँ",
+        "सही है",
         "ठीक है",
+        "कर दीजिए",
         "ஆம்",
         "ஆம் சரி",
+        "ஆம் அனுப்புங்கள்",
         "சரி",
+        "சரி அனுப்புங்க",
     }
 )
+
+
+def contains_false_confirmation(text: str) -> bool:
+    return any(pattern.search(text) for pattern in FALSE_CONFIRMATION_PATTERNS)
 
 
 RELATIVE_DAY_PATTERNS: tuple[tuple[re.Pattern[str], int], ...] = (
@@ -148,9 +205,13 @@ def extract_relative_day_offset(text: str) -> int | None:
 
 
 def is_explicit_confirmation(text: str) -> bool:
+    if any(ch.isdigit() for ch in text):
+        return False
     normalized = " ".join(text.strip().lower().split())
     cleaned = re.sub(r"[^\w\s\u0900-\u097f\u0b80-\u0bff]", " ", normalized)
     cleaned = " ".join(cleaned.split())
+    if any(token in CONFIRM_EXCLUSIONS for token in cleaned.split()):
+        return False
     return cleaned in CONFIRM_PHRASES
 
 

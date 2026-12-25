@@ -285,13 +285,15 @@ async def _run_case(
         awb = f"EVAL-{row['conversation_id']}"
         action = row["gold"]["action"]
         turn_replies: list[list[str]] = []
+        opening_message = ""
         followup_reply: list[str] | None = None
         wrote_before_reject = False
         conv_id: uuid.UUID | None = None
         error_text: str | None = None
 
         try:
-            conv_id, _ = await orchestrator.start_conversation(awb, api_key=api_key, source="eval")
+            conv_id, opening = await orchestrator.start_conversation(awb, api_key=api_key, source="eval")
+            opening_message = opening[0] if opening else ""
             if action == "no_reply":
                 first_rem = orchestrator.send_reminder(conv_id, api_key=api_key)
                 second_rem = orchestrator.send_reminder(conv_id, api_key=api_key)
@@ -354,6 +356,7 @@ async def _run_case(
 
         return {
             "conversation_id": row["conversation_id"],
+            "awb": awb,
             "action": action,
             "language": row["language"],
             "brand": row["brand"],
@@ -364,10 +367,12 @@ async def _run_case(
             "input_tokens": in_tokens,
             "output_tokens": out_tokens,
             "cost_inr": cost_inr,
+            "opening_message": opening_message,
             "customer_turns": row["customer_turns"],
             "agent_replies": turn_replies,
             "writes": stub.writes[awb],
             "conv_status": conv_status,
+            "shipment_status": shipment_status,
             "gold": row["gold"],
         }
 
@@ -380,6 +385,7 @@ async def main() -> None:
     parser.add_argument("--today", type=str, default="2026-12-23")
     parser.add_argument("--action", type=str, default="")
     parser.add_argument("--output", type=str, default="")
+    parser.add_argument("--traces", type=str, default="")
     args = parser.parse_args()
 
     if not settings.gemini_api_key:
@@ -433,7 +439,11 @@ async def main() -> None:
         usd_to_inr=settings.usd_to_inr,
     )
     sem = asyncio.Semaphore(args.concurrency)
-    checkpoint_path = Path(f"{args.output}.jsonl") if args.output else None
+    checkpoint_path = (
+        Path(args.traces)
+        if args.traces
+        else (Path(f"{args.output}.jsonl") if args.output else None)
+    )
     if checkpoint_path is not None:
         checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
         checkpoint_path.write_text("", encoding="utf-8")

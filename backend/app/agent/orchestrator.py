@@ -1,7 +1,11 @@
+import base64
+import hashlib
 import uuid
 from datetime import date, datetime, timedelta
 from typing import Any
 
+import redis
+from cryptography.fernet import Fernet, InvalidToken
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -13,6 +17,7 @@ from app.agent.prompts import (
     resolve_language,
 )
 from app.agent.safety import (
+    contains_false_confirmation,
     contains_prohibited_promise,
     estimate_cost_inr,
     extract_relative_day_offset,
@@ -69,6 +74,11 @@ def _pick_non_sunday_alternative(sunday_str: str, today_ist: date) -> str | None
     return None
 
 
+def _build_fernet(secret: str) -> Fernet:
+    digest = hashlib.sha256(secret.encode("utf-8")).digest()
+    return Fernet(base64.urlsafe_b64encode(digest))
+
+
 class AgentOrchestrator:
     def __init__(
         self,
@@ -78,18 +88,68 @@ class AgentOrchestrator:
         session_factory: sessionmaker[Session] = SessionLocal,
         *,
         usd_to_inr: float | None = None,
+        redis_url: str | None = None,
+        secret_key: str | None = None,
+        key_ttl_seconds: int | None = None,
     ) -> None:
         self._tms_client = tms_client
         self._writeback_service = writeback_service
         self._llm_client = llm_client
         self._session_factory = session_factory
         self._usd_to_inr = settings.usd_to_inr if usd_to_inr is None else usd_to_inr
+        self._redis_url = settings.redis_url if redis_url is None else redis_url
+        secret = secret_key if secret_key is not None else (settings.app_secret_key or settings.database_url)
+        self._fernet = _build_fernet(secret)
+        self._key_ttl_seconds = (
+            settings.eval_key_ttl_seconds if key_ttl_seconds is None else key_ttl_seconds
+        )
         self._tenant_keys: dict[uuid.UUID, str] = {}
+
+    def _store_tenant_key(self, conversation_id: uuid.UUID, api_key: str) -> None:
+        self._tenant_keys[conversation_id] = api_key
+        if not self._redis_url:
+            return
+        client: redis.Redis | None = None
+        try:
+            client = redis.Redis.from_url(
+                self._redis_url,
+                socket_connect_timeout=1,
+                socket_timeout=1,
+            )
+            encrypted = self._fernet.encrypt(api_key.encode("utf-8"))
+            client.set(f"eval:tenant_key:{conversation_id}", encrypted, ex=self._key_ttl_seconds)
+        except (redis.RedisError, OSError):
+            return
+        finally:
+            if client is not None:
+                client.close()
 
     def _resolve_key(self, conversation_id: uuid.UUID, api_key: str | None) -> str | None:
         if api_key is not None:
             return api_key
-        return self._tenant_keys.get(conversation_id)
+        cached = self._tenant_keys.get(conversation_id)
+        if cached is not None:
+            return cached
+        if not self._redis_url:
+            return None
+        client: redis.Redis | None = None
+        try:
+            client = redis.Redis.from_url(
+                self._redis_url,
+                socket_connect_timeout=1,
+                socket_timeout=1,
+            )
+            raw = client.get(f"eval:tenant_key:{conversation_id}")
+            if not raw:
+                return None
+            decrypted = self._fernet.decrypt(raw).decode("utf-8")
+            self._tenant_keys[conversation_id] = decrypted
+            return decrypted
+        except (redis.RedisError, OSError, InvalidToken):
+            return None
+        finally:
+            if client is not None:
+                client.close()
 
     def _save_message(
         self,
@@ -178,7 +238,7 @@ class AgentOrchestrator:
             conv_id = conversation.id
 
         if api_key:
-            self._tenant_keys[conv_id] = api_key
+            self._store_tenant_key(conv_id, api_key)
         return conv_id, [opening_text]
 
     async def _execute_pending(
@@ -456,15 +516,27 @@ class AgentOrchestrator:
                 )
                 db.commit()
         elif decision.intent == "reattempt":
-            rel_offset = extract_relative_day_offset(text)
-            if rel_offset is not None:
-                target_date_str: str | None = (effective_today + timedelta(days=rel_offset)).isoformat()
-            elif decision.reattempt_day_offset is not None and 0 <= decision.reattempt_day_offset <= 3:
+            target_date_str: str | None = None
+            if decision.reattempt_day_offset is not None and 0 <= decision.reattempt_day_offset <= 3:
                 target_date_str = (
                     effective_today + timedelta(days=decision.reattempt_day_offset)
                 ).isoformat()
-            else:
-                target_date_str = decision.reattempt_date
+            elif decision.reattempt_date:
+                try:
+                    parsed_candidate = date.fromisoformat(decision.reattempt_date)
+                except ValueError:
+                    parsed_candidate = None
+                if (
+                    parsed_candidate is not None
+                    and effective_today <= parsed_candidate <= effective_today + timedelta(days=3)
+                ):
+                    target_date_str = parsed_candidate.isoformat()
+            if target_date_str is None:
+                rel_offset = extract_relative_day_offset(text)
+                if rel_offset is not None:
+                    target_date_str = (effective_today + timedelta(days=rel_offset)).isoformat()
+                else:
+                    target_date_str = decision.reattempt_date
 
             if target_date_str and decision.reattempt_slot:
                 try:
@@ -574,6 +646,15 @@ class AgentOrchestrator:
             new_pending = {"action": "rto", "reason": reason}
             reply = policy_reply("rto_confirm", reply_lang)
 
+        false_confirm_triggered = False
+        if (
+            decision.intent in ("clarify", "redirect", "reject_pending")
+            and contains_false_confirmation(reply)
+        ):
+            false_confirm_triggered = True
+            reply = policy_reply("clarify_fallback", reply_lang)
+            masked_reply = None
+
         if contains_prohibited_promise(reply):
             guard_triggered = True
             reply = policy_reply("no_promise", reply_lang)
@@ -607,6 +688,19 @@ class AgentOrchestrator:
                         actor="system",
                         conversation_id=conversation.id,
                         payload={"action": "no_promise_guard", "reason": "prohibited_promise"},
+                    )
+                if false_confirm_triggered:
+                    append_event(
+                        db,
+                        tenant_hash=conversation.tenant_hash,
+                        awb=conversation.awb,
+                        event_type="validation_failed",
+                        actor="system",
+                        conversation_id=conversation.id,
+                        payload={
+                            "action": "false_confirmation_guard",
+                            "reason": "claimed_write_without_execution",
+                        },
                     )
                 self._save_message(
                     db,

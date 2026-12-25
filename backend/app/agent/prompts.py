@@ -209,6 +209,12 @@ POLICY_TEMPLATES: dict[str, dict[LanguageCode, str]] = {
         "hi": "क्षमा करें, {brand} के लिए {action} विकल्प उपलब्ध नहीं है। कृपया सपोर्ट टीम से संपर्क करें या अन्य विकल्प चुनें।",
         "ta": "மன்னிக்கவும், {brand} ஆர்டருக்கு {action} வசதி இல்லை. எங்கள் ஆதரவு குழுவைத் தொடர்பு கொள்ளவும் அல்லது வேறு விருப்பத்தைத் தேர்ந்தெடுக்கவும்.",
     },
+    "clarify_fallback": {
+        "en": "No changes have been made to your order yet. Please share your preferred date (within 3 days, excluding Sunday) and slot, updated address with pincode, prepaid switch, or return request.",
+        "hinglish": "Abhi aapke order mein koi change nahi hua hai. Kripya apni date (agle 3 din, Sunday chhodkar) aur slot, naya address + pincode, prepaid switch ya return batayein.",
+        "hi": "अभी आपके ऑर्डर में कोई बदलाव नहीं किया गया है। कृपया अपनी पसंदीदा तारीख (अगले 3 दिनों में, रविवार छोड़कर) और स्लॉट, नया पता व पिनकोड, प्रीपेड या वापसी का विकल्प बताएं।",
+        "ta": "உங்கள் ஆர்டரில் இன்னும் எந்த மாற்றமும் செய்யப்படவில்லை. அடுத்த 3 நாட்களுக்குள் (ஞாயிறு தவிர) தேதி மற்றும் நேரம், புதிய முகவரி/பின்கோடு, ப்ரீபெய்ட் அல்லது திரும்பப் பெறுதல் விருப்பத்தைத் தெரிவிக்கவும்.",
+    },
 }
 
 

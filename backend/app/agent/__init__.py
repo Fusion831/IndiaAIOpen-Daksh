@@ -3,6 +3,7 @@ from app.agent.orchestrator import AgentOrchestrator
 from app.agent.prompts import build_opening_message, build_system_prompt, policy_reply
 from app.agent.safety import (
     PIIMaskingLogFilter,
+    contains_false_confirmation,
     contains_prohibited_promise,
     estimate_cost_inr,
     extract_relative_day_offset,
@@ -24,6 +25,7 @@ __all__ = [
     "TurnIntent",
     "build_opening_message",
     "build_system_prompt",
+    "contains_false_confirmation",
     "contains_prohibited_promise",
     "estimate_cost_inr",
     "extract_relative_day_offset",

@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     app_env: str = "development"
     log_level: str = "INFO"
     enable_eval_hooks: bool = False
+    app_secret_key: str = ""
+    eval_key_ttl_seconds: int = 86400
     api_base_url: str
     frontend_url: str
     cors_origins: str = ""
@@ -35,6 +37,8 @@ class Settings(BaseSettings):
 
     gemini_api_key: str = ""
     gemini_model: str
+    gemini_max_rpm: int = 0
+    gemini_max_retries: int = 5
     usd_to_inr: float = 86.0
     log_masked_text: bool = True
 
