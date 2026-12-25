@@ -23,6 +23,7 @@ class AgentTurnDecision(BaseModel):
     intent: TurnIntent
     reply_text: str
     reattempt_date: str | None = None
+    reattempt_day_offset: int | None = None
     reattempt_slot: Literal["morning", "afternoon", "evening"] | None = None
     reattempt_note: str | None = None
     address_line1: str | None = None

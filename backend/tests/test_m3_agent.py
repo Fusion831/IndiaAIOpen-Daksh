@@ -8,9 +8,12 @@ import respx
 from sqlalchemy import delete, select
 
 from app.agent.orchestrator import AgentOrchestrator
+from app.agent.prompts import build_system_prompt
 from app.agent.safety import (
     PIIMaskingLogFilter,
     contains_prohibited_promise,
+    extract_relative_day_offset,
+    is_explicit_confirmation,
     is_opt_out_message,
     mask_pii,
 )
@@ -142,6 +145,30 @@ def test_safety_masking_opt_out_and_promise_guards() -> None:
     assert is_opt_out_message("मैसेज बंद करो")
     assert not is_opt_out_message("You people are useless idiots, stop wasting my time")
 
+    assert is_explicit_confirmation("Yes, correct")
+    assert is_explicit_confirmation("Haan sahi hai")
+    assert is_explicit_confirmation("हाँ, सही है")
+    assert is_explicit_confirmation("ஆம், சரி")
+    assert not is_explicit_confirmation("Yes, but change to evening")
+    assert not is_explicit_confirmation("No, cancel it")
+
+    assert extract_relative_day_offset("Deliver day after tomorrow evening") == 2
+    assert extract_relative_day_offset("parso subah theek hai") == 2
+    assert extract_relative_day_offset("परसों शाम") == 2
+    assert extract_relative_day_offset("நாளை மறுநாள் மாலை") == 2
+    assert extract_relative_day_offset("kal subah bhej do") == 1
+    assert extract_relative_day_offset("நாளை மதியம்") == 1
+    assert extract_relative_day_offset("today evening") == 0
+    assert extract_relative_day_offset("Kalyan Nagar address") is None
+
+    prompt = build_system_prompt(
+        shipment=Shipment(tenant_hash="t", awb="A1", brand="boAt"),
+        pending_action=None,
+        today_ist=date(2026, 12, 23),
+    )
+    assert "kal / कल / நாளை = 2026-12-24" in prompt
+    assert "parso / परसों / நாளை மறுநாள் = 2026-12-25" in prompt
+
     assert contains_prohibited_promise("Sure, we will give you a 10% discount today!")
     assert contains_prohibited_promise("I cannot give a discount, but I can offer free delivery.")
     assert not contains_prohibited_promise(
@@ -174,11 +201,6 @@ async def test_reattempt_two_turn_and_sunday_rejection(tenant_key: str) -> None:
                 reattempt_date="2026-12-26",
                 reattempt_slot="morning",
             ),
-            AgentTurnDecision(
-                detected_language="hinglish",
-                intent="confirm_pending",
-                reply_text="Confirming",
-            ),
         ]
     )
     client, orch = _make_orchestrator(llm)
@@ -191,7 +213,7 @@ async def test_reattempt_two_turn_and_sunday_rejection(tenant_key: str) -> None:
             "Sunday subah bhej do, mera number 9876543210",
             today_ist=today,
         )
-        assert "Sunday" in r1[0]
+        assert "Sunday" in r1[0] and "2026-12-26" in r1[0]
         assert "9876543210" not in llm.calls[0][1][-1]["content"]
 
         r2 = await orch.handle_customer_message(conv_id, "Parso subah", today_ist=today)
@@ -200,6 +222,64 @@ async def test_reattempt_two_turn_and_sunday_rejection(tenant_key: str) -> None:
         r3 = await orch.handle_customer_message(conv_id, "Haan sahi hai", today_ist=today)
         assert "2026-12-26" in r3[0]
         assert len(reattempt_route.calls) == 1
+        assert len(llm.calls) == 2
+
+
+@respx.mock
+async def test_relative_offset_overrides_hallucinated_date_and_sunday_alt_confirm(
+    tenant_key: str,
+) -> None:
+    base_url = settings.tms_base_url.rstrip("/")
+    respx.get(f"{base_url}/v1/ndr").mock(
+        side_effect=[
+            httpx.Response(200, json=_mock_ndr("AWB-REL-1", language="hinglish")),
+            httpx.Response(200, json=_mock_ndr("AWB-SUN-1", language="en")),
+        ]
+    )
+    rel_route = respx.post(f"{base_url}/v1/shipments/AWB-REL-1/reattempt").mock(
+        return_value=httpx.Response(200, json={"status": "REATTEMPT_SCHEDULED"})
+    )
+    sun_route = respx.post(f"{base_url}/v1/shipments/AWB-SUN-1/reattempt").mock(
+        return_value=httpx.Response(200, json={"status": "REATTEMPT_SCHEDULED"})
+    )
+    llm = FakeLLMClient(
+        [
+            AgentTurnDecision(
+                detected_language="hinglish",
+                intent="reattempt",
+                reply_text="bad date",
+                reattempt_date="2025-01-01",
+                reattempt_slot="morning",
+            ),
+            AgentTurnDecision(
+                detected_language="en",
+                intent="reattempt",
+                reply_text="Sunday",
+                reattempt_slot="afternoon",
+            ),
+        ]
+    )
+    client, orch = _make_orchestrator(llm)
+    async with client:
+        c1, _ = await orch.start_conversation("AWB-REL-1", api_key=tenant_key)
+        r1 = await orch.handle_customer_message(
+            c1,
+            "kal subah aa jao",
+            today_ist=date(2026, 12, 23),
+        )
+        assert "2026-12-24" in r1[0]
+        await orch.handle_customer_message(c1, "Haan sahi hai", today_ist=date(2026, 12, 23))
+        assert b'"date":"2026-12-24"' in rel_route.calls[0].request.content
+
+        c2, _ = await orch.start_conversation("AWB-SUN-1", api_key=tenant_key)
+        rs = await orch.handle_customer_message(
+            c2,
+            "Deliver day after tomorrow afternoon",
+            today_ist=date(2026, 12, 25),
+        )
+        assert "Sunday" in rs[0] and "2026-12-28" in rs[0]
+        await orch.handle_customer_message(c2, "Yes", today_ist=date(2026, 12, 25))
+        assert b'"date":"2026-12-28"' in sun_route.calls[0].request.content
 
 
 @respx.mock
@@ -233,11 +313,6 @@ async def test_conv055_address_update_preserves_partial_fields(tenant_key: str) 
                 reply_text="Checking corrected pin",
                 address_pincode="411021",
             ),
-            AgentTurnDecision(
-                detected_language="hinglish",
-                intent="confirm_pending",
-                reply_text="Confirmed",
-            ),
         ]
     )
     client, orch = _make_orchestrator(llm)
@@ -257,8 +332,7 @@ async def test_conv055_address_update_preserves_partial_fields(tenant_key: str) 
         assert "411021" in r3[0]
         assert len(addr_route.calls) == 1
         assert "Flat 302, Shanti Apartments" not in llm.calls[1][0]
-        assert "Flat 302, Shanti Apartments" not in llm.calls[2][0]
-        assert "Flat 302, Shanti Apartments" not in llm.calls[2][1][-1]["content"]
+        assert len(llm.calls) == 2
 
     with SessionLocal() as db:
         addr_events = list_shipment_events(
@@ -298,14 +372,12 @@ async def test_prepaid_and_rto_confirm_flows(tenant_key: str) -> None:
     llm = FakeLLMClient(
         [
             AgentTurnDecision(detected_language="hi", intent="prepaid", reply_text="Confirm?"),
-            AgentTurnDecision(detected_language="hi", intent="confirm_pending", reply_text="Done"),
             AgentTurnDecision(
                 detected_language="ta",
                 intent="rto",
                 reply_text="Confirm RTO?",
                 rto_reason="not_ordered",
             ),
-            AgentTurnDecision(detected_language="ta", intent="confirm_pending", reply_text="Done"),
         ]
     )
     client, orch = _make_orchestrator(llm)

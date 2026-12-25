@@ -122,11 +122,6 @@ def test_eval_hooks_end_to_end_sync_writeback() -> None:
                         reattempt_date=target_date,
                         reattempt_slot="morning",
                     ),
-                    AgentTurnDecision(
-                        detected_language="hinglish",
-                        intent="confirm_pending",
-                        reply_text="Done",
-                    ),
                 ]
             )
             start = client.post(

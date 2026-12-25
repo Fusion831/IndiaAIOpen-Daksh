@@ -87,6 +87,73 @@ def mask_pii(text: str) -> str:
     return PHONE_PATTERN.sub("[PHONE]", masked)
 
 
+CONFIRM_PHRASES = frozenset(
+    {
+        "yes",
+        "yes correct",
+        "yeah",
+        "yep",
+        "ok",
+        "okay",
+        "confirm",
+        "confirmed",
+        "correct",
+        "haan",
+        "haan sahi hai",
+        "ha sahi hai",
+        "haan ji",
+        "theek hai",
+        "sahi hai",
+        "हाँ",
+        "हाँ सही है",
+        "जी हाँ",
+        "ठीक है",
+        "ஆம்",
+        "ஆம் சரி",
+        "சரி",
+    }
+)
+
+
+RELATIVE_DAY_PATTERNS: tuple[tuple[re.Pattern[str], int], ...] = (
+    (
+        re.compile(
+            r"\b(?:day after tomorrow|parso|parson|naalai marunaal)\b|परसों|परसो|நாளை\s*மறுநாள்",
+            re.IGNORECASE,
+        ),
+        2,
+    ),
+    (
+        re.compile(
+            r"\b(?:tomorrow|tmrw|kal|naalai)\b|कल|நாளை",
+            re.IGNORECASE,
+        ),
+        1,
+    ),
+    (
+        re.compile(
+            r"\b(?:today|aaj|indru)\b|आज|இன்று",
+            re.IGNORECASE,
+        ),
+        0,
+    ),
+)
+
+
+def extract_relative_day_offset(text: str) -> int | None:
+    for pattern, offset in RELATIVE_DAY_PATTERNS:
+        if pattern.search(text):
+            return offset
+    return None
+
+
+def is_explicit_confirmation(text: str) -> bool:
+    normalized = " ".join(text.strip().lower().split())
+    cleaned = re.sub(r"[^\w\s\u0900-\u097f\u0b80-\u0bff]", " ", normalized)
+    cleaned = " ".join(cleaned.split())
+    return cleaned in CONFIRM_PHRASES
+
+
 def is_opt_out_message(text: str) -> bool:
     normalized = " ".join(text.strip().lower().split())
     stripped = re.sub(r"[^\w\s\u0900-\u097f\u0b80-\u0bff-]", "", normalized).strip()

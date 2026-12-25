@@ -1,5 +1,5 @@
 import uuid
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import select
@@ -15,6 +15,8 @@ from app.agent.prompts import (
 from app.agent.safety import (
     contains_prohibited_promise,
     estimate_cost_inr,
+    extract_relative_day_offset,
+    is_explicit_confirmation,
     is_opt_out_message,
     mask_pii,
 )
@@ -28,6 +30,43 @@ from app.services.writeback import WriteBackResult, WriteBackService
 from app.tms.client import TMSClient
 from app.tms.exceptions import TMSNotFoundError, TMSValidationError
 from app.tms.models import IST, validate_reattempt_date
+
+
+def _is_pending_ready(pending: dict[str, Any] | None) -> bool:
+    if not pending:
+        return False
+    action = pending.get("action")
+    if action == "reattempt":
+        return bool(pending.get("date") and pending.get("slot"))
+    if action == "address_update":
+        return bool(
+            pending.get("line1")
+            and pending.get("landmark")
+            and pending.get("pincode")
+            and pending.get("pincode_verified")
+        )
+    if action == "prepaid":
+        return True
+    if action == "rto":
+        return bool(pending.get("reason"))
+    return False
+
+
+def _pick_non_sunday_alternative(sunday_str: str, today_ist: date) -> str | None:
+    try:
+        parsed = date.fromisoformat(sunday_str)
+    except ValueError:
+        return None
+    if parsed.weekday() != 6:
+        return None
+    max_date = today_ist + timedelta(days=3)
+    after = parsed + timedelta(days=1)
+    if after <= max_date:
+        return after.isoformat()
+    before = parsed - timedelta(days=1)
+    if before >= today_ist:
+        return before.isoformat()
+    return None
 
 
 class AgentOrchestrator:
@@ -282,6 +321,35 @@ class AgentOrchestrator:
                     db.commit()
             return [reply]
 
+        if _is_pending_ready(pending_action) and is_explicit_confirmation(text):
+            assert pending_action is not None
+            res, reply = await self._execute_pending(
+                awb=awb,
+                pending=pending_action,
+                language=language,
+                api_key=effective_key,
+                conversation_id=conversation_id,
+                today_ist=effective_today,
+            )
+            new_status = "resolved" if res.ok else ("handed_to_ops" if not res.recoverable else None)
+            new_pending = None if (res.ok or not res.recoverable) else pending_action
+            with self._session_factory() as db:
+                conversation = db.get(Conversation, conversation_id)
+                if conversation is not None:
+                    conversation.pending_action = new_pending
+                    if new_status is not None:
+                        conversation.status = new_status
+                    self._save_message(
+                        db,
+                        conversation=conversation,
+                        role="agent",
+                        text=reply,
+                        actor="agent",
+                        event_type="message_sent",
+                    )
+                    db.commit()
+            return [reply]
+
         with self._session_factory() as db:
             shipment = db.scalar(
                 select(Shipment).where(Shipment.tenant_hash == tenant_hash, Shipment.awb == awb)
@@ -388,15 +456,41 @@ class AgentOrchestrator:
                 )
                 db.commit()
         elif decision.intent == "reattempt":
-            if decision.reattempt_date and decision.reattempt_slot:
+            rel_offset = extract_relative_day_offset(text)
+            if rel_offset is not None:
+                target_date_str: str | None = (effective_today + timedelta(days=rel_offset)).isoformat()
+            elif decision.reattempt_day_offset is not None and 0 <= decision.reattempt_day_offset <= 3:
+                target_date_str = (
+                    effective_today + timedelta(days=decision.reattempt_day_offset)
+                ).isoformat()
+            else:
+                target_date_str = decision.reattempt_date
+
+            if target_date_str and decision.reattempt_slot:
                 try:
                     valid_date = validate_reattempt_date(
-                        decision.reattempt_date,
+                        target_date_str,
                         today_ist=effective_today,
                     )
                 except TMSValidationError as exc:
-                    reply = policy_reply("invalid_date", reply_lang, reason=exc.message)
-                    new_pending = None
+                    alt_date = _pick_non_sunday_alternative(target_date_str, effective_today)
+                    if alt_date is not None:
+                        new_pending = {
+                            "action": "reattempt",
+                            "date": alt_date,
+                            "slot": decision.reattempt_slot,
+                            "note": decision.reattempt_note,
+                        }
+                        reply = policy_reply(
+                            "invalid_sunday",
+                            reply_lang,
+                            sunday_date=target_date_str,
+                            alt_date=alt_date,
+                            slot=decision.reattempt_slot,
+                        )
+                    else:
+                        reply = policy_reply("invalid_date", reply_lang, reason=exc.message)
+                        new_pending = None
                 else:
                     new_pending = {
                         "action": "reattempt",

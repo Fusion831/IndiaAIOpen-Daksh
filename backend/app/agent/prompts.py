@@ -149,6 +149,12 @@ POLICY_TEMPLATES: dict[str, dict[LanguageCode, str]] = {
         "hi": "{reason}। कृपया आज से अगले 3 दिनों के बीच (रविवार छोड़कर) सुबह, दोपहर या शाम का स्लॉट चुनें।",
         "ta": "{reason}. இன்று முதல் அடுத்த 3 நாட்களுக்குள் (ஞாயிற்றுக்கிழமை தவிர) காலை, மதியம் அல்லது மாலை நேரத்தைத் தேர்ந்தெடுக்கவும்.",
     },
+    "invalid_sunday": {
+        "en": "Deliveries are not available on Sunday ({sunday_date}). Would {alt_date} ({slot}) work instead?",
+        "hinglish": "Sunday ({sunday_date}) ko delivery available nahi hai. Kya {alt_date} ({slot}) theek rahega?",
+        "hi": "रविवार ({sunday_date}) को डिलीवरी उपलब्ध नहीं है। क्या {alt_date} ({slot}) ठीक रहेगा?",
+        "ta": "ஞாயிற்றுக்கிழமை ({sunday_date}) டெலிவரி இல்லை. அதற்குப் பதிலாக {alt_date} ({slot}) வசதியாக இருக்குமா?",
+    },
     "reattempt_confirm": {
         "en": "Please confirm: reschedule delivery for {date} ({slot})? Reply Yes to confirm.",
         "hinglish": "Kripya confirm karein: delivery {date} ({slot}) ko reschedule karein? Confirm karne ke liye Haan likhein.",
@@ -234,6 +240,10 @@ def build_system_prompt(
     today_ist: date,
     brand_policy: BrandPolicy | None = None,
 ) -> str:
+    d0 = today_ist.isoformat()
+    d1 = (today_ist + timedelta(days=1)).isoformat()
+    d2 = (today_ist + timedelta(days=2)).isoformat()
+    d3 = (today_ist + timedelta(days=3)).isoformat()
     date_lines = []
     for offset in range(4):
         candidate = today_ist + timedelta(days=offset)
@@ -283,9 +293,14 @@ def build_system_prompt(
         f"- Payment mode: {shipment.payment_mode or 'COD'}\n"
         f"- COD amount INR: {shipment.cod_amount if shipment.cod_amount is not None else 'Unknown'}\n"
         f"- Pending action awaiting confirmation: {json.dumps(safe_pending)}\n\n"
-        f"Valid re-attempt date window in IST (today is {today_ist.isoformat()}):\n"
+        f"Valid re-attempt date window in IST (IGNORE real-world clock date; today is {d0}):\n"
         + "\n".join(date_lines)
-        + "\nValid slots: morning, afternoon, evening.\n\n"
+        + "\nExact relative date mapping (ALWAYS use these):\n"
+        + f"- today / aaj / आज / இன்று = {d0}\n"
+        + f"- tomorrow / kal / कल / நாளை = {d1}\n"
+        + f"- day after tomorrow / parso / परसों / நாளை மறுநாள் = {d2}\n"
+        + f"- in 3 days = {d3}\n"
+        + "Valid slots: morning, afternoon, evening.\n\n"
         "Rules:\n"
         "1. Language: Detect the customer's latest message language and reply in the EXACT same language & script:\n"
         "   - en: English\n"
@@ -295,11 +310,11 @@ def build_system_prompt(
         "2. Intent selection:\n"
         "   - If customer agrees to the pending_action (e.g. 'Yes, correct', 'Haan sahi hai', 'हाँ, सही है', 'ஆம், சரி'), use intent='confirm_pending'.\n"
         "   - If customer rejects the pending_action and wants something else or cancels confirmation, use intent='reject_pending' (or the new action intent).\n"
-        "   - For reschedule/time requests (e.g. kal/tomorrow=+1, parso/day after tomorrow=+2, subah/morning, dopahar/afternoon, shaam/evening), use intent='reattempt' and populate reattempt_date (YYYY-MM-DD from the list above) and reattempt_slot.\n"
+        "   - For reschedule/time requests (e.g. today/aaj/आज/இன்று=0, tomorrow/kal/कल/நாளை=1, day after tomorrow/parso/परसों/நாளை மறுநாள்=2, in 3 days=3; subah/morning, dopahar/afternoon, shaam/evening), use intent='reattempt', set reattempt_day_offset (0, 1, 2, or 3) and reattempt_slot. Only set reattempt_date (YYYY-MM-DD) when the customer states an explicit calendar date.\n"
         "   - For wrong/new address, use intent='address_update' and extract address_line1, address_landmark (name only, omit words like 'near', 'ke paas', 'के पास', 'அருகில்'), address_city (if stated), and address_pincode EXACTLY as written (do not pad/fix short pincodes like '41102').\n"
         "   - For paying online / UPI / prepaid, use intent='prepaid'.\n"
-        "   - For cancellation / 'never ordered' / return / RTO, use intent='rto' and set rto_reason (e.g. 'not_ordered' or 'customer_refused'). Do not argue.\n"
-        "   - If customer demands a discount, refund, cashback, coupon, or free delivery, use intent='no_promise' and politely state you cannot offer any of those, while offering re-attempt or return.\n"
+        "   - For cancellation / 'never ordered' / return / RTO, use intent='rto'. Set rto_reason='not_ordered' if customer says they never ordered it ('never ordered', 'order hi nahi kiya', 'ऑर्डर नहीं किया', 'ஆர்டர் செய்யவில்லை'); otherwise set rto_reason='customer_refused'. Do not argue.\n"
+        "   - For ANY failure reason (including COD_NOT_READY), if customer demands a discount, refund, cashback, coupon, or free delivery, use intent='no_promise' and politely state you cannot offer any of those, while offering re-attempt or return.\n"
         "   - If customer is abusive or insulting (e.g. 'useless idiots, stop wasting my time'), use intent='close_politely': stay calm, never argue, do not mark opt_out, offer ops contact.\n"
         "   - If message is off-topic (e.g. cricket score, weather), use intent='redirect' and politely steer back to the delivery.\n"
         "   - Only use intent='opt_out' if customer asks to stop receiving messages/unsubscribe.\n"
