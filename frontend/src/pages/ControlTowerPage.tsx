@@ -34,6 +34,7 @@ import type {
   OpsScope,
   OpsShipmentDetail,
   OpsShipmentItem,
+  ResolvedTicketSummary,
   ShipmentFilters,
 } from '../types'
 
@@ -48,6 +49,7 @@ function trackSpot(event: React.MouseEvent<HTMLElement>) {
 export default function ControlTowerPage() {
   const [scope, setScope] = useState<OpsScope>('default')
   const [metrics, setMetrics] = useState<OpsMetrics | null>(null)
+  const [resolvedSummary, setResolvedSummary] = useState<ResolvedTicketSummary | null>(null)
   const [resolvedCount, setResolvedCount] = useState<number>(300)
   const [shipments, setShipments] = useState<OpsShipmentItem[]>([])
   const [totalShipments, setTotalShipments] = useState(0)
@@ -94,7 +96,10 @@ export default function ControlTowerPage() {
       setShipments(list.items)
       setTotalShipments(list.total)
       setFacets(list.facets)
-      if (rt) setResolvedCount(rt.summary.total)
+      if (rt) {
+        setResolvedCount(rt.summary.total)
+        setResolvedSummary(rt.summary)
+      }
     } catch (err) {
       showError(err)
     }
@@ -264,6 +269,29 @@ export default function ControlTowerPage() {
     }
   }
 
+  const rtTotal = resolvedSummary?.total ?? 0
+  const rtRescued = resolvedSummary?.rescued_count ?? 0
+  const rtRto = resolvedSummary?.by_action?.rto?.total ?? 0
+  const rtOptOut = resolvedSummary?.by_action?.opt_out?.total ?? 0
+  const rtNeedsTeam = resolvedSummary?.by_action?.no_reply?.total ?? 0
+  const rtResolved = rtRescued + rtRto + rtOptOut
+  const totalTracked = (metrics?.total_shipments ?? 0) + rtTotal
+  const totalReached = (metrics?.contacted ?? 0) + rtTotal
+  const totalSaved = (metrics?.rescued ?? 0) + rtRescued
+  const totalRto = (metrics?.rto_confirmed ?? 0) + rtRto
+  const totalOptOut = (metrics?.opted_out ?? 0) + rtOptOut
+  const totalResolved = (metrics?.resolved ?? 0) + rtResolved
+  const totalNeedsTeam = (metrics?.needs_human ?? 0) + rtNeedsTeam
+  const savedRatePct = totalReached > 0 ? Math.round((totalSaved / totalReached) * 1000) / 10 : 0
+  const totalCostInr = (metrics?.total_cost_inr ?? 0) + (resolvedSummary?.total_cost_inr ?? 0)
+  const costPerSaveInr = totalSaved > 0 ? totalCostInr / totalSaved : 0
+  const medianResolveLabel =
+    metrics?.median_time_to_resolve_minutes != null
+      ? `${metrics.median_time_to_resolve_minutes.toFixed(1)}m`
+      : resolvedSummary?.median_latency_sec != null
+        ? `${Math.round(resolvedSummary.median_latency_sec)}s`
+        : '—'
+
   return (
     <div className="page-enter space-y-5">
       {banner && (
@@ -331,21 +359,19 @@ export default function ControlTowerPage() {
               Reached
             </p>
             <p className="font-mono-code mt-1.5 text-[24px] font-medium tracking-tight text-[#F3F4F6]">
-              {metrics?.contacted ?? 0}
+              {totalReached}
             </p>
-            <p className="mt-0.5 text-[11px] text-[#7D8596]">
-              of {metrics?.total_shipments ?? 0} synced
-            </p>
+            <p className="mt-0.5 text-[11px] text-[#7D8596]">of {totalTracked} tracked</p>
           </div>
           <div className="px-5 py-4">
             <p className="text-[11px] font-semibold tracking-[0.06em] text-[#7D8596] uppercase">
               Resolved
             </p>
             <p className="font-mono-code mt-1.5 text-[24px] font-medium tracking-tight text-[#F3F4F6]">
-              {metrics?.resolved ?? 0}
+              {totalResolved}
             </p>
             <p className="mt-0.5 text-[11px] text-[#7D8596]">
-              {metrics?.rescued ?? 0} saved · {metrics?.rto_confirmed ?? 0} return
+              {totalSaved} saved · {totalRto} return
             </p>
           </div>
           <div className="px-5 py-4">
@@ -353,20 +379,16 @@ export default function ControlTowerPage() {
               Saved Rate
             </p>
             <p className="font-mono-code mt-1.5 text-[24px] font-medium tracking-tight text-[#6EE7B7]">
-              {metrics?.rescued_pct ?? 0}%
+              {savedRatePct}%
             </p>
-            <p className="mt-0.5 text-[11px] text-[#7D8596]">
-              {metrics?.rescued ?? 0} deliveries saved
-            </p>
+            <p className="mt-0.5 text-[11px] text-[#7D8596]">{totalSaved} deliveries saved</p>
           </div>
           <div className="px-5 py-4">
             <p className="text-[11px] font-semibold tracking-[0.06em] text-[#7D8596] uppercase">
               Median Resolve
             </p>
             <p className="font-mono-code mt-1.5 text-[24px] font-medium tracking-tight text-[#F3F4F6]">
-              {metrics?.median_time_to_resolve_minutes != null
-                ? `${metrics.median_time_to_resolve_minutes.toFixed(1)}m`
-                : '—'}
+              {medianResolveLabel}
             </p>
             <p className="mt-0.5 text-[11px] text-[#7D8596]">target under 120m</p>
           </div>
@@ -376,21 +398,19 @@ export default function ControlTowerPage() {
             </p>
             <p
               className={`font-mono-code mt-1.5 text-[24px] font-medium tracking-tight ${
-                (metrics?.needs_human ?? 0) > 0 ? 'text-[#FCA5A5]' : 'text-[#F3F4F6]'
+                totalNeedsTeam > 0 ? 'text-[#FCA5A5]' : 'text-[#F3F4F6]'
               }`}
             >
-              {metrics?.needs_human ?? 0}
+              {totalNeedsTeam}
             </p>
-            <p className="mt-0.5 text-[11px] text-[#7D8596]">
-              {metrics?.opted_out ?? 0} unsubscribed
-            </p>
+            <p className="mt-0.5 text-[11px] text-[#7D8596]">{totalOptOut} unsubscribed</p>
           </div>
           <div className="px-5 py-4">
             <p className="text-[11px] font-semibold tracking-[0.06em] text-[#7D8596] uppercase">
               Cost / Save
             </p>
             <p className="font-mono-code mt-1.5 text-[24px] font-medium tracking-tight text-[#F3F4F6]">
-              ₹{(metrics?.cost_per_rescued_inr ?? 0).toFixed(2)}
+              ₹{costPerSaveInr.toFixed(2)}
             </p>
             <p className="mt-0.5 text-[11px] text-[#7D8596]">target under ₹10</p>
           </div>

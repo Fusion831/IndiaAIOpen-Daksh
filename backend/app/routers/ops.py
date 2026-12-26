@@ -196,6 +196,7 @@ class ResolvedTicketSummary(BaseModel):
     rescued_count: int
     total_cost_inr: float
     cost_per_rescued_inr: float
+    median_latency_sec: float | None = None
     by_action: dict[str, ResolvedTicketBreakdownItem]
     by_language: dict[str, ResolvedTicketBreakdownItem]
     by_brand: dict[str, ResolvedTicketBreakdownItem]
@@ -846,6 +847,9 @@ def list_resolved_tickets(
             for key, vals in sorted(counts.items())
         }
 
+    latencies = [r.latency_sec for r in rows if r.latency_sec > 0]
+    median_latency_sec = round(statistics.median(latencies), 1) if latencies else None
+
     summary = ResolvedTicketSummary(
         total=total_all,
         passed=passed_all,
@@ -854,6 +858,7 @@ def list_resolved_tickets(
         rescued_count=rescued_all,
         total_cost_inr=total_cost,
         cost_per_rescued_inr=cost_per_rescued,
+        median_latency_sec=median_latency_sec,
         by_action=_breakdown(lambda r: r.action),
         by_language=_breakdown(lambda r: r.language),
         by_brand=_breakdown(lambda r: r.brand),

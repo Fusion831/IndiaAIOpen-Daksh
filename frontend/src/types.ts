@@ -179,6 +179,7 @@ export interface ResolvedTicketSummary {
   rescued_count: number
   total_cost_inr: number
   cost_per_rescued_inr: number
+  median_latency_sec: number | null
   by_action: Record<string, ResolvedTicketBreakdownItem>
   by_language: Record<string, ResolvedTicketBreakdownItem>
   by_brand: Record<string, ResolvedTicketBreakdownItem>
