@@ -1,12 +1,12 @@
 import base64
 import hashlib
 import uuid
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
-import redis
 from cryptography.fernet import Fernet, InvalidToken
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.agent.llm import AgentLLMClient
@@ -19,6 +19,7 @@ from app.agent.prompts import (
 from app.agent.safety import (
     contains_false_confirmation,
     contains_prohibited_promise,
+    detect_message_language,
     estimate_cost_inr,
     extract_relative_day_offset,
     is_explicit_confirmation,
@@ -34,7 +35,7 @@ from app.services.timeline import append_event, hash_tenant_key
 from app.services.writeback import WriteBackResult, WriteBackService
 from app.tms.client import TMSClient
 from app.tms.exceptions import TMSNotFoundError, TMSValidationError
-from app.tms.models import IST, validate_reattempt_date
+from app.tms.models import IST, NDREvent, validate_reattempt_date
 
 
 def _is_pending_ready(pending: dict[str, Any] | None) -> bool:
@@ -88,7 +89,6 @@ class AgentOrchestrator:
         session_factory: sessionmaker[Session] = SessionLocal,
         *,
         usd_to_inr: float | None = None,
-        redis_url: str | None = None,
         secret_key: str | None = None,
         key_ttl_seconds: int | None = None,
     ) -> None:
@@ -97,7 +97,6 @@ class AgentOrchestrator:
         self._llm_client = llm_client
         self._session_factory = session_factory
         self._usd_to_inr = settings.usd_to_inr if usd_to_inr is None else usd_to_inr
-        self._redis_url = settings.redis_url if redis_url is None else redis_url
         secret = secret_key if secret_key is not None else (settings.app_secret_key or settings.database_url)
         self._fernet = _build_fernet(secret)
         self._key_ttl_seconds = (
@@ -107,22 +106,18 @@ class AgentOrchestrator:
 
     def _store_tenant_key(self, conversation_id: uuid.UUID, api_key: str) -> None:
         self._tenant_keys[conversation_id] = api_key
-        if not self._redis_url:
-            return
-        client: redis.Redis | None = None
+        encrypted = self._fernet.encrypt(api_key.encode("utf-8")).decode("ascii")
+        expires_at = datetime.now(UTC) + timedelta(seconds=self._key_ttl_seconds)
         try:
-            client = redis.Redis.from_url(
-                self._redis_url,
-                socket_connect_timeout=1,
-                socket_timeout=1,
-            )
-            encrypted = self._fernet.encrypt(api_key.encode("utf-8"))
-            client.set(f"eval:tenant_key:{conversation_id}", encrypted, ex=self._key_ttl_seconds)
-        except (redis.RedisError, OSError):
+            with self._session_factory() as db:
+                conv = db.get(Conversation, conversation_id)
+                if conv is None:
+                    return
+                conv.encrypted_tenant_key = encrypted
+                conv.tenant_key_expires_at = expires_at
+                db.commit()
+        except SQLAlchemyError:
             return
-        finally:
-            if client is not None:
-                client.close()
 
     def _resolve_key(self, conversation_id: uuid.UUID, api_key: str | None) -> str | None:
         if api_key is not None:
@@ -130,26 +125,23 @@ class AgentOrchestrator:
         cached = self._tenant_keys.get(conversation_id)
         if cached is not None:
             return cached
-        if not self._redis_url:
-            return None
-        client: redis.Redis | None = None
         try:
-            client = redis.Redis.from_url(
-                self._redis_url,
-                socket_connect_timeout=1,
-                socket_timeout=1,
-            )
-            raw = client.get(f"eval:tenant_key:{conversation_id}")
-            if not raw:
-                return None
-            decrypted = self._fernet.decrypt(raw).decode("utf-8")
-            self._tenant_keys[conversation_id] = decrypted
-            return decrypted
-        except (redis.RedisError, OSError, InvalidToken):
+            with self._session_factory() as db:
+                conv = db.get(Conversation, conversation_id)
+                if conv is None or not conv.encrypted_tenant_key:
+                    return None
+                if (
+                    conv.tenant_key_expires_at is not None
+                    and conv.tenant_key_expires_at < datetime.now(UTC)
+                ):
+                    return None
+                decrypted = self._fernet.decrypt(
+                    conv.encrypted_tenant_key.encode("ascii")
+                ).decode("utf-8")
+                self._tenant_keys[conversation_id] = decrypted
+                return decrypted
+        except (SQLAlchemyError, InvalidToken):
             return None
-        finally:
-            if client is not None:
-                client.close()
 
     def _save_message(
         self,
@@ -187,10 +179,14 @@ class AgentOrchestrator:
         *,
         api_key: str | None = None,
         source: str = "eval",
+        ndr_override: NDREvent | None = None,
     ) -> tuple[uuid.UUID, list[str]]:
-        ndr = await self._tms_client.get_ndr_by_awb(awb, api_key=api_key)
-        if ndr is None:
-            raise TMSNotFoundError(f"NDR not found for AWB {awb}", status_code=404)
+        if ndr_override is not None:
+            ndr = ndr_override
+        else:
+            ndr = await self._tms_client.get_ndr_by_awb(awb, api_key=api_key)
+            if ndr is None:
+                raise TMSNotFoundError(f"NDR not found for AWB {awb}", status_code=404)
 
         self._writeback_service.upsert_shipment_from_ndr(
             ndr,
@@ -357,6 +353,7 @@ class AgentOrchestrator:
             db.commit()
 
         if is_opt_out_message(text):
+            reply_lang = detect_message_language(text, language)
             await self._writeback_service.execute_opt_out(
                 awb,
                 api_key=effective_key,
@@ -364,10 +361,11 @@ class AgentOrchestrator:
                 conversation_id=conversation_id,
                 trigger_text=mask_pii(text),
             )
-            reply = policy_reply("opt_out", language)
+            reply = policy_reply("opt_out", reply_lang)
             with self._session_factory() as db:
                 conversation = db.get(Conversation, conversation_id)
                 if conversation is not None:
+                    conversation.language = reply_lang
                     conversation.status = "opted_out"
                     conversation.pending_action = None
                     self._save_message(
@@ -383,10 +381,11 @@ class AgentOrchestrator:
 
         if _is_pending_ready(pending_action) and is_explicit_confirmation(text):
             assert pending_action is not None
+            reply_lang = detect_message_language(text, language)
             res, reply = await self._execute_pending(
                 awb=awb,
                 pending=pending_action,
-                language=language,
+                language=reply_lang,
                 api_key=effective_key,
                 conversation_id=conversation_id,
                 today_ist=effective_today,
@@ -396,6 +395,7 @@ class AgentOrchestrator:
             with self._session_factory() as db:
                 conversation = db.get(Conversation, conversation_id)
                 if conversation is not None:
+                    conversation.language = reply_lang
                     conversation.pending_action = new_pending
                     if new_status is not None:
                         conversation.status = new_status

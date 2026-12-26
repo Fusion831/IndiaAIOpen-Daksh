@@ -6,8 +6,10 @@ from typing import Protocol
 from google import genai
 from google.genai import errors, types
 
+from app.agent.quota import LLMQuotaTracker
 from app.agent.schemas import AgentTurnDecision, LLMResult
 from app.config import settings
+from app.db.session import SessionLocal
 
 RETRYABLE_LLM_CODES = frozenset({429, 500, 502, 503, 504})
 RETRY_IN_PATTERN = re.compile(r"retry\s+in\s+([0-9]+(?:\.[0-9]+)?)s", re.IGNORECASE)
@@ -19,6 +21,15 @@ def parse_llm_retry_delay(message: str) -> float | None:
     if match is None:
         return None
     return float(match.group(1))
+
+
+def is_daily_quota_error(message: str) -> bool:
+    lower = message.lower()
+    return (
+        "perday" in lower
+        or "generaterequestsperday" in lower
+        or "requests per day" in lower
+    )
 
 
 class AgentLLMClient(Protocol):
@@ -37,6 +48,7 @@ class GeminiLLMClient:
         model: str | None = None,
         max_retries: int = 3,
         max_rpm: int | None = None,
+        quota_tracker: LLMQuotaTracker | None = None,
     ) -> None:
         self._api_key = settings.gemini_api_key if api_key is None else api_key
         self._model = settings.gemini_model if model is None else model
@@ -45,6 +57,17 @@ class GeminiLLMClient:
         self._rate_lock = asyncio.Lock()
         self._last_call_at = 0.0
         self._client: genai.Client | None = None
+        self._quota_tracker = (
+            quota_tracker
+            if quota_tracker is not None
+            else LLMQuotaTracker(
+                session_factory=SessionLocal,
+                default_model=self._model,
+                daily_limit=settings.gemini_daily_limit,
+                rpm_limit=settings.gemini_rpm_limit,
+                quota_timezone=settings.gemini_quota_timezone,
+            )
+        )
 
     def _get_client(self) -> genai.Client:
         if self._client is None:
@@ -85,6 +108,7 @@ class GeminiLLMClient:
         response = None
         for attempt in range(self._max_retries):
             await self._wait_rate_limit()
+            self._quota_tracker.record_request(self._model)
             try:
                 response = await client.aio.models.generate_content(
                     model=self._model,
@@ -93,6 +117,12 @@ class GeminiLLMClient:
                 )
                 break
             except errors.APIError as exc:
+                if exc.code == 429 and is_daily_quota_error(str(exc)):
+                    self._quota_tracker.mark_daily_exhausted(
+                        self._model,
+                        retry_after_seconds=parse_llm_retry_delay(str(exc)),
+                    )
+                    raise
                 if exc.code not in RETRYABLE_LLM_CODES or attempt >= self._max_retries - 1:
                     raise
                 if exc.code == 429:

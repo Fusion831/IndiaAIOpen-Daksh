@@ -7,8 +7,10 @@ import pytest
 import respx
 from sqlalchemy import delete, select
 
+from app.agent.llm import GeminiLLMClient, is_daily_quota_error
 from app.agent.orchestrator import AgentOrchestrator
 from app.agent.prompts import build_system_prompt
+from app.agent.quota import LLMQuotaTracker
 from app.agent.safety import (
     PIIMaskingLogFilter,
     contains_false_confirmation,
@@ -23,6 +25,7 @@ from app.config import settings
 from app.db.models import (
     Conversation,
     ConversationMessage,
+    LLMQuotaDaily,
     Shipment,
     ShipmentEvent,
     TMSWriteOperation,
@@ -291,7 +294,7 @@ async def test_relative_offset_overrides_hallucinated_date_and_sunday_alt_confir
 
 
 @respx.mock
-async def test_hardening_redis_key_persistence_negated_date_and_false_confirm(
+async def test_hardening_postgres_key_persistence_negated_date_and_false_confirm(
     tenant_key: str,
 ) -> None:
     base_url = settings.tms_base_url.rstrip("/")
@@ -307,6 +310,13 @@ async def test_hardening_redis_key_persistence_negated_date_and_false_confirm(
     client_1, orch_1 = _make_orchestrator(llm_1)
     async with client_1:
         conv_id, _ = await orch_1.start_conversation("AWB-HARD-1", api_key=tenant_key)
+
+    with SessionLocal() as db:
+        stored_conv = db.get(Conversation, conv_id)
+        assert stored_conv is not None
+        assert stored_conv.encrypted_tenant_key is not None
+        assert tenant_key not in stored_conv.encrypted_tenant_key
+        assert stored_conv.tenant_key_expires_at is not None
 
     llm_2 = FakeLLMClient(
         [
@@ -542,3 +552,123 @@ async def test_stop_abuse_no_promise_redirect_and_reminder(tenant_key: str) -> N
     assert event_types[0] == "ndr_received"
     assert set(event_types[1:3]) == {"conversation_started", "message_sent"}
     assert event_types[3:] == ["reminder_sent", "human_escalation"]
+
+
+async def test_llm_quota_tracker_fail_fast_and_ops_endpoints() -> None:
+    from types import SimpleNamespace
+
+    from fastapi.testclient import TestClient
+    from google.genai import errors as genai_errors
+
+    from app.main import create_app
+
+    model_name = f"test-quota-{uuid.uuid4().hex[:8]}"
+    pg_tracker = LLMQuotaTracker(
+        session_factory=SessionLocal,
+        default_model=model_name,
+        daily_limit=10,
+        rpm_limit=5,
+        quota_timezone="America/Los_Angeles",
+    )
+    try:
+        pg0 = pg_tracker.get_status()
+        assert pg0.storage == "postgres"
+        assert pg0.daily_used == 0
+        assert pg0.daily_remaining == 10
+
+        pg1 = pg_tracker.record_request()
+        assert pg1.storage == "postgres"
+        assert pg1.daily_used == 1
+        assert pg1.daily_remaining == 9
+        assert pg1.minute_used == 1
+        assert pg1.minute_remaining == 4
+
+        pg_tracker.mark_daily_exhausted(retry_after_seconds=3600)
+        pg_ex = pg_tracker.get_status()
+        assert pg_ex.daily_exhausted is True
+        assert pg_ex.daily_remaining == 0
+
+        pg_cal = pg_tracker.set_daily_used(3)
+        assert pg_cal.daily_used == 3
+        assert pg_cal.daily_remaining == 7
+        assert pg_cal.daily_exhausted is False
+
+        test_app = create_app()
+        with TestClient(test_app) as tc:
+            test_app.state.llm_quota_tracker = pg_tracker
+            get_resp = tc.get("/api/ops/llm-quota")
+            assert get_resp.status_code == 200
+            assert get_resp.json()["storage"] == "postgres"
+            assert get_resp.json()["daily_used"] == 3
+            assert get_resp.json()["daily_remaining"] == 7
+
+            put_resp = tc.put("/api/ops/llm-quota", json={"daily_used": 6})
+            assert put_resp.status_code == 200
+            assert put_resp.json()["daily_used"] == 6
+            assert put_resp.json()["daily_remaining"] == 4
+            assert put_resp.json()["daily_exhausted"] is False
+    finally:
+        with SessionLocal() as db:
+            db.execute(delete(LLMQuotaDaily).where(LLMQuotaDaily.model == model_name))
+            db.commit()
+
+    mem_tracker = LLMQuotaTracker(
+        session_factory=None,
+        default_model=f"{model_name}-mem",
+        daily_limit=10,
+        rpm_limit=5,
+        quota_timezone="America/Los_Angeles",
+    )
+    st0 = mem_tracker.get_status()
+    assert st0.storage == "memory"
+    assert st0.daily_used == 0
+    assert st0.daily_remaining == 10
+
+    st1 = mem_tracker.record_request()
+    assert st1.daily_used == 1
+    assert st1.daily_remaining == 9
+    assert st1.minute_used == 1
+    assert st1.minute_remaining == 4
+
+    assert is_daily_quota_error("Quota exceeded: GenerateRequestsPerDayPerProjectPerModel-FreeTier")
+    assert not is_daily_quota_error("Quota exceeded: GenerateRequestsPerMinute")
+
+    attempts = 0
+
+    async def fake_generate_content(**kwargs: object) -> object:
+        nonlocal attempts
+        _ = kwargs
+        attempts += 1
+        raise genai_errors.ClientError(
+            429,
+            {
+                "error": {
+                    "code": 429,
+                    "status": "RESOURCE_EXHAUSTED",
+                    "message": "Quota exceeded for GenerateRequestsPerDayPerProjectPerModel-FreeTier. Retry in 3600s",
+                }
+            },
+        )
+
+    llm = GeminiLLMClient(
+        api_key="fake-key",
+        model=f"{model_name}-mem",
+        max_retries=5,
+        quota_tracker=mem_tracker,
+    )
+    llm._client = SimpleNamespace(
+        aio=SimpleNamespace(models=SimpleNamespace(generate_content=fake_generate_content))
+    )  # type: ignore[assignment]
+
+    with pytest.raises(genai_errors.ClientError):
+        await llm.decide_turn("sys", [{"role": "customer", "content": "hi"}])
+
+    assert attempts == 1
+    exhausted = mem_tracker.get_status()
+    assert exhausted.daily_exhausted is True
+    assert exhausted.daily_remaining == 0
+
+    calibrated = mem_tracker.set_daily_used(3)
+    assert calibrated.daily_used == 3
+    assert calibrated.daily_remaining == 7
+    assert calibrated.daily_exhausted is False

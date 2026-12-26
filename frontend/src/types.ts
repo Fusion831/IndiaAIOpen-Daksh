@@ -3,9 +3,10 @@ export interface HealthResponse {
   environment: string
   services: {
     database: 'ok' | 'error'
-    redis: 'ok' | 'error'
   }
 }
+
+export type OpsScope = 'default' | 'all' | 'eval'
 
 export interface OpsMetrics {
   total_shipments: number
@@ -125,6 +126,7 @@ export interface ShipmentFilters {
   brand?: string
   human_takeover?: boolean
   search?: string
+  scope?: OpsScope
 }
 
 export type BrandAction = 'reattempt' | 'address' | 'payment_mode' | 'rto' | 'opt_out'
@@ -143,4 +145,193 @@ export interface BrandConfigUpdate {
   tone: BrandTone
   allowed_actions: BrandAction[]
   languages: LanguageCode[]
+}
+
+export interface LLMQuotaStatus {
+  model: string
+  daily_used: number
+  daily_limit: number
+  daily_remaining: number | null
+  daily_pct_used: number
+  minute_used: number
+  minute_limit: number
+  minute_remaining: number | null
+  daily_exhausted: boolean
+  quota_date: string
+  quota_timezone: string
+  resets_at: string
+  storage: 'postgres' | 'memory'
+  updated_at: string
+}
+
+export interface ResolvedTicketBreakdownItem {
+  passed: number
+  total: number
+  pct: number
+  avg_cost_inr: number
+}
+
+export interface ResolvedTicketSummary {
+  total: number
+  passed: number
+  failed: number
+  accuracy_pct: number
+  rescued_count: number
+  total_cost_inr: number
+  cost_per_rescued_inr: number
+  by_action: Record<string, ResolvedTicketBreakdownItem>
+  by_language: Record<string, ResolvedTicketBreakdownItem>
+  by_brand: Record<string, ResolvedTicketBreakdownItem>
+}
+
+export interface ResolvedTicketFacets {
+  actions: string[]
+  languages: string[]
+  brands: string[]
+}
+
+export interface ResolvedTicketListItem {
+  conversation_id: string
+  awb: string
+  brand: string
+  reason_code: string
+  language: string
+  action: string
+  passed: boolean
+  cost_inr: number
+  latency_sec: number
+  shipment_status: string | null
+  conv_status: string | null
+  turn_count: number
+  summary_line: string
+}
+
+export interface ResolvedTicketsResponse {
+  items: ResolvedTicketListItem[]
+  total: number
+  summary: ResolvedTicketSummary
+  facets: ResolvedTicketFacets
+}
+
+export interface ResolvedTicketDetail {
+  conversation_id: string
+  awb: string
+  brand: string
+  reason_code: string
+  language: string
+  action: string
+  passed: boolean
+  failure_reason: string | null
+  latency_sec: number
+  input_tokens: number
+  output_tokens: number
+  cost_inr: number
+  opening_message: string
+  customer_turns: string[]
+  agent_replies: string[][]
+  writes: Record<string, unknown>[]
+  conv_status: string | null
+  shipment_status: string | null
+  gold: Record<string, unknown>
+  summary_line: string
+  prev_id: string | null
+  next_id: string | null
+}
+
+export interface ResolvedTicketFilters {
+  search?: string
+  action?: string
+  language?: string
+  brand?: string
+}
+
+export interface PincodeOption {
+  pincode: string
+  city: string
+  area: string
+}
+
+export interface PincodeCatalogResponse {
+  serviceable: PincodeOption[]
+  unserviceable_samples: PincodeOption[]
+}
+
+export interface PincodeCheckResponse {
+  pincode: string
+  valid: boolean
+  serviceable: boolean
+  reason: string | null
+}
+
+export interface CustomerAddress {
+  line1: string
+  landmark: string
+  city: string
+  pincode: string
+}
+
+export interface CustomerProfile {
+  id: string
+  slug: string | null
+  title: string
+  purpose: string
+  customer_name: string
+  phone: string | null
+  preferred_language: LanguageCode
+  default_reason_code: string
+  brand: string
+  item_name: string
+  cod_amount: number
+  address: Partial<CustomerAddress>
+  is_preset: boolean
+  created_at: string
+}
+
+export interface CustomerProfilePayload {
+  title: string
+  purpose: string
+  customer_name: string
+  phone?: string | null
+  preferred_language: LanguageCode
+  default_reason_code: string
+  brand: string
+  item_name: string
+  cod_amount: number
+  address: CustomerAddress
+}
+
+export interface CustomerStartRequest {
+  profile_id?: string
+  customer_name?: string
+  phone?: string | null
+  language: LanguageCode
+  reason_code: string
+  brand?: string
+  item_name?: string
+  cod_amount?: number
+  address?: CustomerAddress
+  awb?: string
+}
+
+export interface CustomerMessageItem {
+  id: string
+  role: 'customer' | 'agent' | 'ops_human' | 'system'
+  content: string
+  created_at: string
+}
+
+export interface CustomerConversationState {
+  awb: string
+  conversation_id: string
+  brand: string | null
+  reason_code: string | null
+  language: string
+  status: string
+  shipment_status: string
+  human_takeover: boolean
+  opted_out: boolean
+  reminder_count: number
+  resumed_existing: boolean
+  messages: CustomerMessageItem[]
+  replies: string[]
 }

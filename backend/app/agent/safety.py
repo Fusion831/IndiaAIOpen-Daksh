@@ -1,6 +1,8 @@
 import logging
 import re
 
+from app.agent.schemas import LanguageCode
+
 BEARER_PATTERN = re.compile(r"\bBearer\s+[A-Za-z0-9._\-]{8,}", re.IGNORECASE)
 EMAIL_PATTERN = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 LONG_ID_PATTERN = re.compile(r"(?<!\d)(?:\d[ -]?){12,16}(?!\d)")
@@ -154,10 +156,20 @@ CONFIRM_PHRASES = frozenset(
         "sahi hai",
         "जी",
         "हाँ",
+        "हाँ जी",
         "हाँ सही है",
+        "हाँ कर दो",
+        "हाँ भेज दो",
+        "हां",
+        "हां जी",
+        "हां सही है",
+        "हां कर दो",
+        "हां भेज दो",
         "जी हाँ",
         "सही है",
         "ठीक है",
+        "कर दो",
+        "भेज दो",
         "कर दीजिए",
         "ஆம்",
         "ஆம் சரி",
@@ -197,11 +209,101 @@ RELATIVE_DAY_PATTERNS: tuple[tuple[re.Pattern[str], int], ...] = (
 )
 
 
+DEVANAGARI_PATTERN = re.compile(r"[\u0900-\u097f]")
+TAMIL_PATTERN = re.compile(r"[\u0b80-\u0bff]")
+HINGLISH_MARKERS = frozenset(
+    {
+        "haan",
+        "ha",
+        "han",
+        "theek",
+        "thik",
+        "kar",
+        "karo",
+        "kardo",
+        "bhej",
+        "bhejo",
+        "bhejdo",
+        "band",
+        "mat",
+        "ruko",
+        "nahi",
+        "nai",
+        "kal",
+        "parso",
+        "aaj",
+        "mera",
+        "meri",
+        "mere",
+        "aap",
+        "bhai",
+        "ji",
+        "subah",
+        "shaam",
+        "dopahar",
+        "kripya",
+        "paise",
+        "ghar",
+        "pata",
+        "lekin",
+        "toh",
+        "hai",
+        "hoon",
+        "chahiye",
+        "sahi",
+    }
+)
+ENGLISH_MARKERS = frozenset(
+    {
+        "yes",
+        "yeah",
+        "yep",
+        "yup",
+        "confirm",
+        "confirmed",
+        "sure",
+        "stop",
+        "unsubscribe",
+        "cancel",
+        "please",
+        "tomorrow",
+        "evening",
+        "morning",
+        "afternoon",
+        "correct",
+        "address",
+        "prepaid",
+        "online",
+        "payment",
+        "refund",
+        "discount",
+        "hello",
+        "thanks",
+        "thank",
+        "okay",
+        "ok",
+    }
+)
+
+
 def extract_relative_day_offset(text: str) -> int | None:
     for pattern, offset in RELATIVE_DAY_PATTERNS:
         if pattern.search(text):
             return offset
     return None
+
+
+def detect_message_language(text: str, fallback: LanguageCode = "en") -> LanguageCode:
+    if DEVANAGARI_PATTERN.search(text):
+        return "hi"
+    if TAMIL_PATTERN.search(text):
+        return "ta"
+    tokens = set(re.findall(r"[a-z]+", text.lower()))
+    if tokens & HINGLISH_MARKERS:
+        return "hinglish"
+    if tokens & ENGLISH_MARKERS:
+        return "en"
+    return fallback
 
 
 def is_explicit_confirmation(text: str) -> bool:

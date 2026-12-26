@@ -1,0 +1,471 @@
+import { useCallback, useEffect, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import {
+  ArrowLeft,
+  ArrowRight,
+  LayoutGrid,
+  List,
+  MessageCircle,
+  Search,
+  X,
+} from 'lucide-react'
+import { fetchResolvedTickets } from '../api'
+import BrandAvatar from '../components/BrandAvatar'
+import FocusCard from '../components/FocusCard'
+import StatusPill from '../components/StatusPill'
+import { getLanguageLabel, getReasonLabel, getStatusDisplay } from '../labels'
+import type {
+  ResolvedTicketFacets,
+  ResolvedTicketFilters,
+  ResolvedTicketListItem,
+  ResolvedTicketSummary,
+} from '../types'
+
+function trackSpot(event: React.MouseEvent<HTMLElement>) {
+  const rect = event.currentTarget.getBoundingClientRect()
+  event.currentTarget.style.setProperty('--mx', `${event.clientX - rect.left}px`)
+  event.currentTarget.style.setProperty('--my', `${event.clientY - rect.top}px`)
+}
+
+export default function ResolvedTicketsPage() {
+  const navigate = useNavigate()
+  const [viewMode, setViewMode] = useState<'list' | 'grid'>('list')
+  const [items, setItems] = useState<ResolvedTicketListItem[]>([])
+  const [totalFiltered, setTotalFiltered] = useState(0)
+  const [summary, setSummary] = useState<ResolvedTicketSummary | null>(null)
+  const [facets, setFacets] = useState<ResolvedTicketFacets>({
+    actions: [],
+    languages: [],
+    brands: [],
+  })
+  const [filters, setFilters] = useState<ResolvedTicketFilters>({})
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+
+  const loadTickets = useCallback(async () => {
+    setLoading(true)
+    setError(null)
+    try {
+      const res = await fetchResolvedTickets(filters)
+      setItems(res.items)
+      setTotalFiltered(res.total)
+      setSummary(res.summary)
+      setFacets(res.facets)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load resolved tickets')
+    } finally {
+      setLoading(false)
+    }
+  }, [filters])
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void loadTickets()
+    }, 120)
+    return () => window.clearTimeout(timer)
+  }, [loadTickets])
+
+  const hasFilters = Boolean(filters.search || filters.action || filters.language || filters.brand)
+
+  const outcomeEntries = summary
+    ? Object.entries(summary.by_action).sort((a, b) => b[1].total - a[1].total)
+    : []
+  const languageEntries = summary
+    ? Object.entries(summary.by_language).sort((a, b) => b[1].total - a[1].total)
+    : []
+
+  return (
+    <div className="page-enter space-y-5">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <Link
+            to="/"
+            className="mb-2 inline-flex items-center gap-1.5 text-[12px] font-medium text-[#9CA3AF] transition hover:text-[#F3F4F6]"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Control Tower
+          </Link>
+          <h2 className="font-display text-[26px] font-bold tracking-[-0.025em] text-[#F3F4F6]">
+            Resolved Tickets
+          </h2>
+          <p className="mt-1 text-[13px] text-[#9CA3AF]">
+            Search any AWB, brand, or customer message. Open any row to read the full conversation.
+          </p>
+        </div>
+        {summary && (
+          <div className="font-mono-code inline-flex items-center gap-2 rounded-full border border-[#1E4433] bg-[#0F241A] px-3.5 py-1.5 text-[12px] font-medium text-[#6EE7B7]">
+            <span className="h-1.5 w-1.5 rounded-full bg-[#34D399]" />
+            {summary.passed}/{summary.total} accurate ({summary.accuracy_pct}%)
+          </div>
+        )}
+      </div>
+
+      {summary && (
+        <FocusCard className="p-0">
+          <div className="grid grid-cols-2 divide-y divide-[#232730] lg:grid-cols-4 lg:divide-x lg:divide-y-0">
+            <div className="px-5 py-4">
+              <p className="text-[11px] font-semibold tracking-[0.06em] text-[#7D8596] uppercase">
+                Tickets Reviewed
+              </p>
+              <p className="font-mono-code mt-1.5 text-[24px] font-medium text-[#F3F4F6]">
+                {summary.total}
+              </p>
+              <p className="mt-0.5 text-[11px] text-[#7D8596]">5 brands · 4 languages</p>
+            </div>
+            <div className="px-5 py-4">
+              <p className="text-[11px] font-semibold tracking-[0.06em] text-[#7D8596] uppercase">
+                Accuracy
+              </p>
+              <p className="font-mono-code mt-1.5 text-[24px] font-medium text-[#6EE7B7]">
+                {summary.accuracy_pct}%
+              </p>
+              <p className="mt-0.5 text-[11px] text-[#7D8596]">
+                {summary.failed === 0 ? 'zero mistakes' : `${summary.failed} flagged`}
+              </p>
+            </div>
+            <div className="px-5 py-4">
+              <p className="text-[11px] font-semibold tracking-[0.06em] text-[#7D8596] uppercase">
+                Deliveries Saved
+              </p>
+              <p className="font-mono-code mt-1.5 text-[24px] font-medium text-[#F3F4F6]">
+                {summary.rescued_count}
+              </p>
+              <p className="mt-0.5 text-[11px] text-[#7D8596]">rescheduled, fixed, or prepaid</p>
+            </div>
+            <div className="px-5 py-4">
+              <p className="text-[11px] font-semibold tracking-[0.06em] text-[#7D8596] uppercase">
+                Avg Cost / Save
+              </p>
+              <p className="font-mono-code mt-1.5 text-[24px] font-medium text-[#F3F4F6]">
+                ₹{summary.cost_per_rescued_inr.toFixed(2)}
+              </p>
+              <p className="mt-0.5 text-[11px] text-[#7D8596]">
+                ₹{summary.total_cost_inr.toFixed(2)} total cost
+              </p>
+            </div>
+          </div>
+        </FocusCard>
+      )}
+
+      {summary && (
+        <section className="grid gap-4 lg:grid-cols-12">
+          <div className="rounded-[14px] border border-[#232730] bg-[#101216] p-5 lg:col-span-8">
+            <div className="mb-3 flex items-center justify-between">
+              <h3 className="font-display text-[13px] font-semibold text-[#F3F4F6]">
+                Outcomes Breakdown
+              </h3>
+              <span className="text-[11px] text-[#7D8596]">Click any outcome to filter</span>
+            </div>
+            <div className="grid gap-x-6 gap-y-2 sm:grid-cols-2">
+              {outcomeEntries.map(([action, stat]) => {
+                const display = getStatusDisplay(action)
+                const active = filters.action === action
+                const pct = summary.total > 0 ? Math.round((stat.total / summary.total) * 100) : 0
+                return (
+                  <button
+                    key={action}
+                    type="button"
+                    onClick={() =>
+                      setFilters((f) => ({
+                        ...f,
+                        action: f.action === action ? undefined : action,
+                      }))
+                    }
+                    className={`cursor-pointer rounded-[8px] border p-2 text-left transition ${
+                      active
+                        ? 'border-[#3A404D] bg-[#1C2028]'
+                        : 'border-transparent hover:border-[#232730] hover:bg-[#15181E]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between text-[12px]">
+                      <span className="font-medium text-[#E5E7EB]">{display.label}</span>
+                      <span className="font-mono-code text-[#9CA3AF]">{stat.total}</span>
+                    </div>
+                    <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-[#232730]">
+                      <div
+                        className={`h-full rounded-full transition-all duration-500 ${
+                          display.tone === 'emerald'
+                            ? 'bg-[#6EE7B7]'
+                            : display.tone === 'amber'
+                              ? 'bg-[#FCD34D]'
+                              : display.tone === 'rose'
+                                ? 'bg-[#FCA5A5]'
+                                : 'bg-[#94A3B8]'
+                        }`}
+                        style={{ width: `${Math.max(3, pct)}%` }}
+                      />
+                    </div>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          <div className="rounded-[14px] border border-[#232730] bg-[#101216] p-5 lg:col-span-4">
+            <div className="mb-3 flex items-center justify-between">
+              <h3 className="font-display text-[13px] font-semibold text-[#F3F4F6]">Languages</h3>
+              <span className="text-[11px] text-[#7D8596]">Click to filter</span>
+            </div>
+            <div className="space-y-2">
+              {languageEntries.map(([lang, stat]) => {
+                const active = filters.language === lang
+                const pct = summary.total > 0 ? Math.round((stat.total / summary.total) * 100) : 0
+                return (
+                  <button
+                    key={lang}
+                    type="button"
+                    onClick={() =>
+                      setFilters((f) => ({
+                        ...f,
+                        language: f.language === lang ? undefined : lang,
+                      }))
+                    }
+                    className={`w-full cursor-pointer rounded-[8px] border p-2 text-left transition ${
+                      active
+                        ? 'border-[#3A404D] bg-[#1C2028]'
+                        : 'border-transparent hover:border-[#232730] hover:bg-[#15181E]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between text-[12px]">
+                      <span className="font-medium text-[#E5E7EB]">{getLanguageLabel(lang)}</span>
+                      <span className="font-mono-code text-[#9CA3AF]">
+                        {stat.total} ({pct}%)
+                      </span>
+                    </div>
+                    <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-[#232730]">
+                      <div
+                        className="h-full rounded-full bg-[#E5E7EB] transition-all duration-500"
+                        style={{ width: `${Math.max(4, pct)}%` }}
+                      />
+                    </div>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        </section>
+      )}
+
+      <section className="sticky top-[61px] z-20 rounded-[12px] border border-[#232730] bg-[#101216]/95 p-3 backdrop-blur-md">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="relative min-w-[220px] flex-1">
+            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#7D8596]" />
+            <input
+              type="text"
+              value={filters.search ?? ''}
+              onChange={(e) => setFilters((f) => ({ ...f, search: e.target.value || undefined }))}
+              placeholder="Search AWB, brand, issue, or chat message..."
+              className="w-full rounded-[8px] border border-[#232730] bg-[#0A0B0E] py-2 pr-3 pl-9 text-[13px] text-[#F3F4F6] placeholder-[#7D8596] transition focus:border-[#3A404D] focus:outline-none"
+            />
+          </div>
+
+          <select
+            value={filters.action ?? ''}
+            onChange={(e) => setFilters((f) => ({ ...f, action: e.target.value || undefined }))}
+            className="rounded-[8px] border border-[#232730] bg-[#0A0B0E] px-3 py-2 text-[12px] text-[#E5E7EB] focus:border-[#3A404D] focus:outline-none"
+          >
+            <option value="">All outcomes</option>
+            {facets.actions.map((a) => (
+              <option key={a} value={a}>
+                {getStatusDisplay(a).label}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={filters.language ?? ''}
+            onChange={(e) => setFilters((f) => ({ ...f, language: e.target.value || undefined }))}
+            className="rounded-[8px] border border-[#232730] bg-[#0A0B0E] px-3 py-2 text-[12px] text-[#E5E7EB] focus:border-[#3A404D] focus:outline-none"
+          >
+            <option value="">All languages</option>
+            {facets.languages.map((l) => (
+              <option key={l} value={l}>
+                {getLanguageLabel(l)}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={filters.brand ?? ''}
+            onChange={(e) => setFilters((f) => ({ ...f, brand: e.target.value || undefined }))}
+            className="rounded-[8px] border border-[#232730] bg-[#0A0B0E] px-3 py-2 text-[12px] text-[#E5E7EB] focus:border-[#3A404D] focus:outline-none"
+          >
+            <option value="">All brands</option>
+            {facets.brands.map((b) => (
+              <option key={b} value={b}>
+                {b}
+              </option>
+            ))}
+          </select>
+
+          {hasFilters && (
+            <button
+              type="button"
+              onClick={() => setFilters({})}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-[8px] border border-[#232730] bg-[#15181E] px-2.5 py-2 text-[12px] text-[#9CA3AF] transition hover:text-[#F3F4F6]"
+            >
+              <X className="h-3.5 w-3.5" />
+              Clear
+            </button>
+          )}
+
+          <div className="ml-auto flex items-center gap-2.5">
+            <span className="font-mono-code text-[11px] text-[#7D8596]">
+              {items.length} of {totalFiltered}
+            </span>
+            <div className="flex items-center rounded-[8px] border border-[#232730] bg-[#0A0B0E] p-0.5">
+              <button
+                type="button"
+                aria-label="List view"
+                onClick={() => setViewMode('list')}
+                className={`cursor-pointer rounded-[6px] p-1.5 transition ${
+                  viewMode === 'list'
+                    ? 'bg-[#1C2028] text-[#F3F4F6]'
+                    : 'text-[#7D8596] hover:text-[#F3F4F6]'
+                }`}
+              >
+                <List className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                aria-label="Card view"
+                onClick={() => setViewMode('grid')}
+                className={`cursor-pointer rounded-[6px] p-1.5 transition ${
+                  viewMode === 'grid'
+                    ? 'bg-[#1C2028] text-[#F3F4F6]'
+                    : 'text-[#7D8596] hover:text-[#F3F4F6]'
+                }`}
+              >
+                <LayoutGrid className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {error && (
+        <div className="rounded-[10px] border border-[#4D2228] bg-[#241114] px-4 py-3 text-[13px] text-[#FCA5A5]">
+          {error}
+        </div>
+      )}
+
+      {loading && items.length === 0 ? (
+        <div className="space-y-2">
+          {Array.from({ length: 8 }).map((_, idx) => (
+            <div
+              key={idx}
+              className="h-14 animate-pulse rounded-[10px] border border-[#232730] bg-[#15181E]/60"
+            />
+          ))}
+        </div>
+      ) : items.length === 0 ? (
+        <div className="rounded-[14px] border border-dashed border-[#232730] bg-[#101216] px-6 py-14 text-center">
+          <p className="text-[14px] font-medium text-[#F3F4F6]">No tickets match those filters</p>
+          <p className="mt-1 text-[12px] text-[#7D8596]">
+            Clear your search or choose a different outcome.
+          </p>
+        </div>
+      ) : viewMode === 'list' ? (
+        <section className="overflow-hidden rounded-[14px] border border-[#232730] bg-[#101216]">
+          <div className="hidden grid-cols-12 gap-3 border-b border-[#232730] bg-[#14171D] px-4 py-2.5 text-[10px] font-semibold tracking-[0.08em] text-[#7D8596] uppercase md:grid">
+            <span className="col-span-2">AWB</span>
+            <span className="col-span-2">Brand & Language</span>
+            <span className="col-span-2">Issue</span>
+            <span className="col-span-3">Summary</span>
+            <span className="col-span-2">Outcome</span>
+            <span className="col-span-1 text-right">Chat</span>
+          </div>
+          <div className="divide-y divide-[#1D2028]">
+            {items.map((ticket) => (
+              <button
+                key={ticket.conversation_id}
+                type="button"
+                onMouseMove={trackSpot}
+                onClick={() =>
+                  navigate(`/resolved-tickets/${encodeURIComponent(ticket.conversation_id)}`)
+                }
+                className="focus-row-surface group grid w-full cursor-pointer grid-cols-1 items-center gap-2 px-4 py-3 text-left transition hover:bg-[#15181E] focus-visible:bg-[#1C2028] focus-visible:outline-none md:grid-cols-12 md:gap-3"
+              >
+                <div className="relative z-[1] flex items-center gap-2.5 md:col-span-2">
+                  <BrandAvatar brand={ticket.brand} size="sm" />
+                  <span className="font-mono-code truncate text-[12px] font-medium text-[#F3F4F6]">
+                    {ticket.awb}
+                  </span>
+                </div>
+                <div className="relative z-[1] md:col-span-2">
+                  <p className="truncate text-[12px] font-medium text-[#E5E7EB]">{ticket.brand}</p>
+                  <p className="text-[11px] text-[#7D8596]">{getLanguageLabel(ticket.language)}</p>
+                </div>
+                <div className="relative z-[1] md:col-span-2">
+                  <p className="truncate text-[12px] text-[#9CA3AF]">
+                    {getReasonLabel(ticket.reason_code)}
+                  </p>
+                </div>
+                <div className="relative z-[1] md:col-span-3">
+                  <p className="truncate text-[12px] text-[#D5D8E2]">{ticket.summary_line}</p>
+                </div>
+                <div className="relative z-[1] md:col-span-2">
+                  <StatusPill status={ticket.action} />
+                </div>
+                <div className="relative z-[1] flex items-center justify-end gap-1 text-[11px] font-medium text-[#9CA3AF] group-hover:text-[#F3F4F6] md:col-span-1">
+                  <span className="md:hidden">Open chat</span>
+                  <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+                </div>
+              </button>
+            ))}
+          </div>
+        </section>
+      ) : (
+        <section className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+          {items.map((ticket) => (
+            <FocusCard
+              key={ticket.conversation_id}
+              interactive
+              onClick={() =>
+                navigate(`/resolved-tickets/${encodeURIComponent(ticket.conversation_id)}`)
+              }
+              className="group p-4"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <BrandAvatar brand={ticket.brand} />
+                  <div className="min-w-0">
+                    <p className="font-mono-code truncate text-[12px] font-medium text-[#F3F4F6]">
+                      {ticket.awb}
+                    </p>
+                    <p className="truncate text-[11px] text-[#9CA3AF]">
+                      {ticket.brand} · {getLanguageLabel(ticket.language)}
+                    </p>
+                  </div>
+                </div>
+                <StatusPill status={ticket.action} />
+              </div>
+
+              <div className="mt-3.5 space-y-1">
+                <p className="text-[11px] font-semibold tracking-[0.05em] text-[#7D8596] uppercase">
+                  {getReasonLabel(ticket.reason_code)}
+                </p>
+                <p className="line-clamp-2 text-[13px] leading-snug text-[#E5E7EB]">
+                  {ticket.summary_line}
+                </p>
+              </div>
+
+              <div className="mt-4 flex items-center justify-between border-t border-[#232730] pt-3 text-[11px] text-[#7D8596]">
+                <span className="inline-flex items-center gap-1.5">
+                  <MessageCircle className="h-3.5 w-3.5" />
+                  {ticket.turn_count === 0
+                    ? 'No reply'
+                    : `${ticket.turn_count} ${ticket.turn_count === 1 ? 'message' : 'messages'}`}
+                </span>
+                <span className="inline-flex items-center gap-1 font-medium text-[#F3F4F6] transition-transform group-hover:translate-x-0.5">
+                  Read chat
+                  <ArrowRight className="h-3 w-3" />
+                </span>
+              </div>
+            </FocusCard>
+          ))}
+        </section>
+      )}
+    </div>
+  )
+}

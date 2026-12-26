@@ -1,11 +1,22 @@
 import type {
   BrandConfigUpdate,
   BrandPolicy,
+  CustomerConversationState,
+  CustomerProfile,
+  CustomerProfilePayload,
+  CustomerStartRequest,
   HealthResponse,
+  LLMQuotaStatus,
   ManualActionPayload,
   OpsMetrics,
+  OpsScope,
   OpsShipmentDetail,
   OpsShipmentsResponse,
+  PincodeCatalogResponse,
+  PincodeCheckResponse,
+  ResolvedTicketDetail,
+  ResolvedTicketFilters,
+  ResolvedTicketsResponse,
   ShipmentFilters,
   WriteBackResult,
 } from './types'
@@ -34,8 +45,9 @@ export function fetchHealth(): Promise<HealthResponse> {
   return requestJson<HealthResponse>('/health')
 }
 
-export function fetchMetrics(): Promise<OpsMetrics> {
-  return requestJson<OpsMetrics>('/api/ops/metrics')
+export function fetchMetrics(scope: OpsScope = 'default'): Promise<OpsMetrics> {
+  const query = scope !== 'default' ? `?scope=${encodeURIComponent(scope)}` : ''
+  return requestJson<OpsMetrics>(`/api/ops/metrics${query}`)
 }
 
 export function fetchShipments(filters: ShipmentFilters): Promise<OpsShipmentsResponse> {
@@ -45,6 +57,7 @@ export function fetchShipments(filters: ShipmentFilters): Promise<OpsShipmentsRe
   if (filters.brand) params.set('brand', filters.brand)
   if (filters.human_takeover) params.set('human_takeover', 'true')
   if (filters.search) params.set('search', filters.search)
+  if (filters.scope && filters.scope !== 'default') params.set('scope', filters.scope)
   const query = params.toString()
   return requestJson<OpsShipmentsResponse>(`/api/ops/shipments${query ? `?${query}` : ''}`)
 }
@@ -52,9 +65,15 @@ export function fetchShipments(filters: ShipmentFilters): Promise<OpsShipmentsRe
 export function fetchShipmentDetail(
   awb: string,
   includeTms = false,
+  scope: OpsScope = 'default',
 ): Promise<OpsShipmentDetail> {
-  const query = includeTms ? '?include_tms=true' : ''
-  return requestJson<OpsShipmentDetail>(`/api/ops/shipments/${encodeURIComponent(awb)}${query}`)
+  const params = new URLSearchParams()
+  if (includeTms) params.set('include_tms', 'true')
+  if (scope !== 'default') params.set('scope', scope)
+  const query = params.toString()
+  return requestJson<OpsShipmentDetail>(
+    `/api/ops/shipments/${encodeURIComponent(awb)}${query ? `?${query}` : ''}`,
+  )
 }
 
 export function syncOpenNdrs(limit = 25): Promise<{ synced: number }> {
@@ -64,10 +83,8 @@ export function syncOpenNdrs(limit = 25): Promise<{ synced: number }> {
   })
 }
 
-export function startConversation(
-  awb: string,
-): Promise<{ conversation_id: string; messages: string[] }> {
-  return requestJson<{ conversation_id: string; messages: string[] }>(
+export function startConversation(awb: string): Promise<{ conversation_id: string; replies: string[] }> {
+  return requestJson<{ conversation_id: string; replies: string[] }>(
     `/api/ops/shipments/${encodeURIComponent(awb)}/start-conversation`,
     { method: 'POST' },
   )
@@ -76,11 +93,14 @@ export function startConversation(
 export function setHumanTakeover(
   awb: string,
   active: boolean,
-): Promise<{ awb: string; status: string; human_takeover: boolean }> {
-  return requestJson(`/api/ops/shipments/${encodeURIComponent(awb)}/takeover`, {
-    method: 'POST',
-    body: JSON.stringify({ active }),
-  })
+): Promise<{ awb: string; human_takeover: boolean }> {
+  return requestJson<{ awb: string; human_takeover: boolean }>(
+    `/api/ops/shipments/${encodeURIComponent(awb)}/takeover`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ active }),
+    },
+  )
 }
 
 export function sendMessage(
@@ -117,6 +137,17 @@ export function executeManualAction(
   )
 }
 
+export function fetchLlmQuota(): Promise<LLMQuotaStatus> {
+  return requestJson<LLMQuotaStatus>('/api/ops/llm-quota')
+}
+
+export function calibrateLlmQuota(dailyUsed: number): Promise<LLMQuotaStatus> {
+  return requestJson<LLMQuotaStatus>('/api/ops/llm-quota', {
+    method: 'PUT',
+    body: JSON.stringify({ daily_used: dailyUsed }),
+  })
+}
+
 export function fetchBrands(): Promise<BrandPolicy[]> {
   return requestJson<BrandPolicy[]>('/api/ops/brands')
 }
@@ -129,4 +160,100 @@ export function updateBrandConfig(
     method: 'PUT',
     body: JSON.stringify(payload),
   })
+}
+
+export function fetchResolvedTickets(
+  filters: ResolvedTicketFilters = {},
+): Promise<ResolvedTicketsResponse> {
+  const params = new URLSearchParams()
+  if (filters.search) params.set('search', filters.search)
+  if (filters.action) params.set('action', filters.action)
+  if (filters.language) params.set('language', filters.language)
+  if (filters.brand) params.set('brand', filters.brand)
+  params.set('limit', '300')
+  return requestJson<ResolvedTicketsResponse>(`/api/ops/resolved-tickets?${params.toString()}`)
+}
+
+export function fetchResolvedTicketDetail(ticketId: string): Promise<ResolvedTicketDetail> {
+  return requestJson<ResolvedTicketDetail>(
+    `/api/ops/resolved-tickets/${encodeURIComponent(ticketId)}`,
+  )
+}
+
+export function fetchPincodeCatalog(): Promise<PincodeCatalogResponse> {
+  return requestJson<PincodeCatalogResponse>('/api/customer/pincodes')
+}
+
+export function checkCustomerPincode(pincode: string): Promise<PincodeCheckResponse> {
+  return requestJson<PincodeCheckResponse>(
+    `/api/customer/pincodes/${encodeURIComponent(pincode)}`,
+  )
+}
+
+export function fetchCustomerProfiles(): Promise<CustomerProfile[]> {
+  return requestJson<CustomerProfile[]>('/api/customer/profiles')
+}
+
+export function createCustomerProfile(
+  payload: CustomerProfilePayload,
+): Promise<CustomerProfile> {
+  return requestJson<CustomerProfile>('/api/customer/profiles', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function updateCustomerProfile(
+  profileId: string,
+  payload: CustomerProfilePayload,
+): Promise<CustomerProfile> {
+  return requestJson<CustomerProfile>(
+    `/api/customer/profiles/${encodeURIComponent(profileId)}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    },
+  )
+}
+
+export function deleteCustomerProfile(profileId: string): Promise<{ ok: boolean }> {
+  return requestJson<{ ok: boolean }>(
+    `/api/customer/profiles/${encodeURIComponent(profileId)}`,
+    { method: 'DELETE' },
+  )
+}
+
+export function startCustomerConversation(
+  payload: CustomerStartRequest,
+): Promise<CustomerConversationState> {
+  return requestJson<CustomerConversationState>('/api/customer/conversations/start', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function fetchCustomerConversation(awb: string): Promise<CustomerConversationState> {
+  return requestJson<CustomerConversationState>(
+    `/api/customer/conversations/${encodeURIComponent(awb)}`,
+  )
+}
+
+export function sendCustomerPortalMessage(
+  awb: string,
+  text: string,
+): Promise<CustomerConversationState> {
+  return requestJson<CustomerConversationState>(
+    `/api/customer/conversations/${encodeURIComponent(awb)}/messages`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ text }),
+    },
+  )
+}
+
+export function sendCustomerPortalReminder(awb: string): Promise<CustomerConversationState> {
+  return requestJson<CustomerConversationState>(
+    `/api/customer/conversations/${encodeURIComponent(awb)}/reminder`,
+    { method: 'POST' },
+  )
 }

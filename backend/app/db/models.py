@@ -193,6 +193,11 @@ class Conversation(Base):
         default=0.0,
         server_default=text("0"),
     )
+    encrypted_tenant_key: Mapped[str | None] = mapped_column(Text, nullable=True)
+    tenant_key_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -244,6 +249,167 @@ class BrandConfig(Base):
     tone: Mapped[str] = mapped_column(Text, nullable=False, default="warm_professional")
     allowed_actions: Mapped[list[str]] = mapped_column(JSONB, nullable=False)
     languages: Mapped[list[str]] = mapped_column(JSONB, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+
+class LLMQuotaDaily(Base):
+    __tablename__ = "llm_quota_daily"
+    __table_args__ = (
+        UniqueConstraint("model", "quota_date", name="uq_llm_quota_daily_model_date"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    model: Mapped[str] = mapped_column(Text, nullable=False)
+    quota_date: Mapped[str] = mapped_column(Text, nullable=False)
+    daily_used: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default=text("0"),
+    )
+    exhausted_resets_at: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+
+class EvalResolvedTicket(Base):
+    __tablename__ = "eval_resolved_tickets"
+
+    conversation_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    awb: Mapped[str] = mapped_column(Text, nullable=False, index=True)
+    action: Mapped[str] = mapped_column(Text, nullable=False, index=True)
+    language: Mapped[str] = mapped_column(Text, nullable=False, index=True)
+    brand: Mapped[str] = mapped_column(Text, nullable=False, index=True)
+    reason_code: Mapped[str] = mapped_column(Text, nullable=False)
+    passed: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+        server_default=text("true"),
+    )
+    failure_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    latency_sec: Mapped[float] = mapped_column(
+        Float,
+        nullable=False,
+        default=0.0,
+        server_default=text("0"),
+    )
+    input_tokens: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default=text("0"),
+    )
+    output_tokens: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default=text("0"),
+    )
+    cost_inr: Mapped[float] = mapped_column(
+        Float,
+        nullable=False,
+        default=0.0,
+        server_default=text("0"),
+    )
+    opening_message: Mapped[str] = mapped_column(Text, nullable=False)
+    customer_turns: Mapped[list[str]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=list,
+        server_default=text("'[]'::jsonb"),
+    )
+    agent_replies: Mapped[list[list[str]]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=list,
+        server_default=text("'[]'::jsonb"),
+    )
+    writes: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=list,
+        server_default=text("'[]'::jsonb"),
+    )
+    conv_status: Mapped[str | None] = mapped_column(Text, nullable=True)
+    shipment_status: Mapped[str | None] = mapped_column(Text, nullable=True)
+    gold: Mapped[dict[str, Any]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=dict,
+        server_default=text("'{}'::jsonb"),
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+
+class CustomerProfile(Base):
+    __tablename__ = "customer_profiles"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    slug: Mapped[str | None] = mapped_column(Text, nullable=True, unique=True)
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    purpose: Mapped[str] = mapped_column(Text, nullable=False)
+    customer_name: Mapped[str] = mapped_column(Text, nullable=False)
+    phone: Mapped[str | None] = mapped_column(Text, nullable=True)
+    preferred_language: Mapped[str] = mapped_column(Text, nullable=False, default="en")
+    default_reason_code: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default="CUSTOMER_NOT_REACHABLE",
+    )
+    brand: Mapped[str] = mapped_column(Text, nullable=False, default="Wakefit")
+    item_name: Mapped[str] = mapped_column(Text, nullable=False, default="Order Item")
+    cod_amount: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=599,
+        server_default=text("599"),
+    )
+    address: Mapped[dict[str, Any]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=dict,
+        server_default=text("'{}'::jsonb"),
+    )
+    is_preset: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=text("false"),
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

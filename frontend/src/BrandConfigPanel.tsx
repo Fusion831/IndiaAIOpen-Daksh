@@ -1,9 +1,18 @@
 import { useState } from 'react'
+import { Save } from 'lucide-react'
 import { updateBrandConfig } from './api'
+import BrandAvatar from './components/BrandAvatar'
+import FocusCard from './components/FocusCard'
+import {
+  BRAND_ACTION_LABELS,
+  BRAND_LANGUAGE_OPTIONS,
+  BRAND_TONE_DESCRIPTIONS,
+  BRAND_TONE_LABELS,
+  getLanguageLabel,
+} from './labels'
 import type { BrandAction, BrandPolicy, BrandTone, LanguageCode } from './types'
 
 const ALL_ACTIONS: BrandAction[] = ['reattempt', 'address', 'payment_mode', 'rto', 'opt_out']
-const ALL_LANGUAGES: LanguageCode[] = ['en', 'hinglish', 'hi', 'ta']
 const ALL_TONES: BrandTone[] = ['friendly', 'warm_professional', 'formal', 'empathetic']
 
 interface BrandConfigPanelProps {
@@ -67,7 +76,7 @@ export default function BrandConfigPanel({
         delete copy[policy.brand]
         return copy
       })
-      onSaved(`Saved brand policy for ${policy.brand}.`)
+      onSaved(`Saved rules for ${policy.brand}.`)
     } catch (err) {
       onError(err)
     } finally {
@@ -76,93 +85,122 @@ export default function BrandConfigPanel({
   }
 
   return (
-    <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
-      <div className="mb-4">
-        <h2 className="text-base font-semibold text-white">Per-Brand Configuration (G2)</h2>
-        <p className="text-xs text-slate-400">
-          Configure tone, allowed actions, and languages per brand. STOP opt-out is always enforced.
+    <section className="space-y-4">
+      <div>
+        <h2 className="font-display text-[26px] font-bold tracking-[-0.025em] text-[#F3F4F6]">
+          Brand Rules
+        </h2>
+        <p className="mt-1 text-[13px] text-[#9CA3AF]">
+          Set conversation tone, languages, and allowed actions per brand. Unsubscribe (STOP) is
+          always enabled for compliance.
         </p>
       </div>
-      <div className="grid gap-3 md:grid-cols-2">
+
+      <div className="grid gap-4 md:grid-cols-2">
         {brands.map((policy) => {
           const draft = getDraft(policy)
+          const isDirty = Boolean(drafts[policy.brand])
+          const isSaving = savingBrand === policy.brand
+
           return (
-            <div
-              key={policy.brand}
-              className="space-y-3 rounded-xl border border-slate-800 bg-slate-950/70 p-4"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <h3 className="text-sm font-semibold text-white">{policy.brand}</h3>
-                  <p className="text-[11px] text-slate-500">
-                    {policy.is_custom ? 'Custom override' : 'Default policy'}
-                  </p>
+            <FocusCard key={policy.brand} className="p-5">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <BrandAvatar brand={policy.brand} size="lg" />
+                  <div>
+                    <h3 className="font-display text-[15px] font-semibold text-[#F3F4F6]">
+                      {policy.brand}
+                    </h3>
+                    <p className="text-[11px] text-[#7D8596]">
+                      {policy.is_custom ? 'Custom rule active' : 'Default policy'}
+                    </p>
+                  </div>
                 </div>
-                <select
-                  value={draft.tone}
-                  onChange={(e) => patchDraft(policy, { tone: e.target.value as BrandTone })}
-                  className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs text-slate-200"
-                >
-                  {ALL_TONES.map((tone) => (
-                    <option key={tone} value={tone}>
-                      {tone.replace(/_/g, ' ')}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <p className="mb-1 text-[11px] font-medium text-slate-400 uppercase">
-                  Allowed Actions
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  {ALL_ACTIONS.map((action) => (
-                    <label
-                      key={action}
-                      className="flex items-center gap-1.5 rounded-md border border-slate-800 bg-slate-900 px-2 py-1 text-[11px] text-slate-300"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={action === 'opt_out' || draft.allowed_actions.includes(action)}
-                        disabled={action === 'opt_out'}
-                        onChange={() => toggleAction(policy, action)}
-                      />
-                      {action.replace('_', ' ')}
-                    </label>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <p className="mb-1 text-[11px] font-medium text-slate-400 uppercase">Languages</p>
-                <div className="flex flex-wrap gap-2">
-                  {ALL_LANGUAGES.map((lang) => (
-                    <label
-                      key={lang}
-                      className="flex items-center gap-1.5 rounded-md border border-slate-800 bg-slate-900 px-2 py-1 text-[11px] text-slate-300"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={draft.languages.includes(lang)}
-                        onChange={() => toggleLanguage(policy, lang)}
-                      />
-                      {lang}
-                    </label>
-                  ))}
-                </div>
-              </div>
-
-              <div className="flex justify-end">
                 <button
                   type="button"
-                  disabled={savingBrand === policy.brand}
+                  disabled={!isDirty || isSaving}
                   onClick={() => void handleSave(policy)}
-                  className="cursor-pointer rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-500 disabled:opacity-50"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-[8px] bg-[#F3F4F6] px-3 py-1.5 text-[12px] font-medium text-[#0A0B0E] transition hover:bg-white disabled:cursor-not-allowed disabled:bg-[#232730] disabled:text-[#7D8596]"
                 >
-                  {savingBrand === policy.brand ? 'Saving...' : 'Save Policy'}
+                  <Save className="h-3.5 w-3.5" />
+                  {isSaving ? 'Saving...' : 'Save'}
                 </button>
               </div>
-            </div>
+
+              <div className="mt-4 space-y-4">
+                <div>
+                  <label className="mb-1.5 block text-[11px] font-semibold tracking-[0.06em] text-[#9CA3AF] uppercase">
+                    Conversation Tone
+                  </label>
+                  <select
+                    value={draft.tone}
+                    onChange={(e) => patchDraft(policy, { tone: e.target.value as BrandTone })}
+                    className="w-full rounded-[8px] border border-[#232730] bg-[#0A0B0E] px-3 py-2 text-[13px] text-[#F3F4F6] focus:border-[#3A404D] focus:outline-none"
+                  >
+                    {ALL_TONES.map((tone) => (
+                      <option key={tone} value={tone}>
+                        {BRAND_TONE_LABELS[tone]}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="mt-1 text-[11px] text-[#7D8596]">
+                    {BRAND_TONE_DESCRIPTIONS[draft.tone]}
+                  </p>
+                </div>
+
+                <div>
+                  <p className="mb-1.5 text-[11px] font-semibold tracking-[0.06em] text-[#9CA3AF] uppercase">
+                    Allowed Actions
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {ALL_ACTIONS.map((action) => {
+                      const active = draft.allowed_actions.includes(action)
+                      const locked = action === 'opt_out'
+                      return (
+                        <button
+                          key={action}
+                          type="button"
+                          disabled={locked}
+                          onClick={() => toggleAction(policy, action)}
+                          className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                            active
+                              ? 'border-[#3A404D] bg-[#1C2028] text-[#F3F4F6]'
+                              : 'border-[#232730] bg-[#0A0B0E] text-[#7D8596] hover:border-[#3A404D] hover:text-[#E5E7EB]'
+                          } ${locked ? 'cursor-not-allowed opacity-85' : 'cursor-pointer'}`}
+                        >
+                          {BRAND_ACTION_LABELS[action]}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <p className="mb-1.5 text-[11px] font-semibold tracking-[0.06em] text-[#9CA3AF] uppercase">
+                    Enabled Languages
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {BRAND_LANGUAGE_OPTIONS.map((lang) => {
+                      const active = draft.languages.includes(lang)
+                      return (
+                        <button
+                          key={lang}
+                          type="button"
+                          onClick={() => toggleLanguage(policy, lang)}
+                          className={`cursor-pointer rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                            active
+                              ? 'border-[#1E4433] bg-[#0F241A] text-[#6EE7B7]'
+                              : 'border-[#232730] bg-[#0A0B0E] text-[#7D8596] hover:border-[#3A404D] hover:text-[#E5E7EB]'
+                          }`}
+                        >
+                          {getLanguageLabel(lang)}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              </div>
+            </FocusCard>
           )
         })}
       </div>

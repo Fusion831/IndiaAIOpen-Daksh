@@ -1,5 +1,6 @@
 import re
 import statistics
+from collections import defaultdict
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
@@ -9,9 +10,10 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.agent.orchestrator import AgentOrchestrator
+from app.agent.quota import LLMQuotaStatus, LLMQuotaTracker
 from app.agent.safety import mask_pii
 from app.agent.schemas import LanguageCode
-from app.db.models import Conversation, ConversationMessage, Shipment
+from app.db.models import Conversation, ConversationMessage, EvalResolvedTicket, Shipment
 from app.db.session import get_db
 from app.services.brand_config import (
     BrandAction,
@@ -50,6 +52,14 @@ def get_writeback(request: Request) -> WriteBackService:
 
 def get_orchestrator(request: Request) -> AgentOrchestrator:
     return request.app.state.agent_orchestrator
+
+
+def get_llm_quota_tracker(request: Request) -> LLMQuotaTracker:
+    return request.app.state.llm_quota_tracker
+
+
+class LLMQuotaCalibrationRequest(BaseModel):
+    daily_used: int = Field(ge=0)
 
 
 class OpsMetricsResponse(BaseModel):
@@ -171,6 +181,126 @@ class BrandConfigUpdateRequest(BaseModel):
     languages: list[LanguageCode] = Field(min_length=1)
 
 
+class ResolvedTicketBreakdownItem(BaseModel):
+    passed: int
+    total: int
+    pct: float
+    avg_cost_inr: float
+
+
+class ResolvedTicketSummary(BaseModel):
+    total: int
+    passed: int
+    failed: int
+    accuracy_pct: float
+    rescued_count: int
+    total_cost_inr: float
+    cost_per_rescued_inr: float
+    by_action: dict[str, ResolvedTicketBreakdownItem]
+    by_language: dict[str, ResolvedTicketBreakdownItem]
+    by_brand: dict[str, ResolvedTicketBreakdownItem]
+
+
+class ResolvedTicketFacets(BaseModel):
+    actions: list[str]
+    languages: list[str]
+    brands: list[str]
+
+
+class ResolvedTicketListItem(BaseModel):
+    conversation_id: str
+    awb: str
+    brand: str
+    reason_code: str
+    language: str
+    action: str
+    passed: bool
+    cost_inr: float
+    latency_sec: float
+    shipment_status: str | None = None
+    conv_status: str | None = None
+    turn_count: int
+    summary_line: str
+
+
+class ResolvedTicketsResponse(BaseModel):
+    items: list[ResolvedTicketListItem]
+    total: int
+    summary: ResolvedTicketSummary
+    facets: ResolvedTicketFacets
+
+
+class ResolvedTicketDetail(BaseModel):
+    conversation_id: str
+    awb: str
+    brand: str
+    reason_code: str
+    language: str
+    action: str
+    passed: bool
+    failure_reason: str | None = None
+    latency_sec: float
+    input_tokens: int
+    output_tokens: int
+    cost_inr: float
+    opening_message: str
+    customer_turns: list[str]
+    agent_replies: list[list[str]]
+    writes: list[dict[str, Any]]
+    conv_status: str | None = None
+    shipment_status: str | None = None
+    gold: dict[str, Any]
+    summary_line: str
+    prev_id: str | None = None
+    next_id: str | None = None
+
+
+def _build_ticket_summary(ticket: EvalResolvedTicket) -> str:
+    writes = ticket.writes if isinstance(ticket.writes, list) else []
+    first = writes[0] if writes and isinstance(writes[0], dict) else {}
+    action = ticket.action
+    if action == "reattempt":
+        target_date = first.get("date")
+        slot = first.get("slot")
+        if target_date and slot:
+            return f"Rescheduled delivery to {target_date} ({slot})"
+        return "Rescheduled delivery for a new date and time slot"
+    if action == "address_update":
+        pincode = first.get("pincode")
+        landmark = first.get("landmark")
+        if pincode and landmark:
+            return f"Updated address near {landmark} and verified pincode {pincode}"
+        if pincode:
+            return f"Updated delivery address and verified pincode {pincode}"
+        return "Updated delivery address after pincode check"
+    if action == "prepaid":
+        return "Switched from cash on delivery to an online payment link"
+    if action == "rto":
+        if first.get("reason") == "not_ordered":
+            return "Return confirmed — customer stated they never ordered"
+        return "Return confirmed — customer declined the order"
+    if action == "opt_out":
+        return "Customer unsubscribed via STOP — further messages blocked"
+    if action == "no_reply":
+        return "Sent 1 gentle reminder with no reply — handed to support team"
+    if action == "close_politely":
+        return "Closed the conversation politely without escalation"
+    if action == "no_promise":
+        return "Declined discount or refund request while staying helpful"
+    if action == "redirect":
+        return "Guided off-topic conversation back to delivery resolution"
+    return "Conversation handled and logged"
+
+
+def _eval_tenant_hashes(db: Session) -> set[str]:
+    rows = db.scalars(
+        select(Conversation.tenant_hash)
+        .where(Conversation.encrypted_tenant_key.is_not(None))
+        .distinct()
+    ).all()
+    return set(rows)
+
+
 def _latest_conversation(db: Session, tenant_hash: str, awb: str) -> Conversation | None:
     return db.scalar(
         select(Conversation)
@@ -183,15 +313,34 @@ def _latest_conversation(db: Session, tenant_hash: str, awb: str) -> Conversatio
 @ops_router.get("/metrics", response_model=OpsMetricsResponse)
 def get_ops_metrics(
     db: Annotated[Session, Depends(get_db)],
+    scope: Annotated[Literal["default", "all", "eval"], Query()] = "default",
     x_tms_api_key: Annotated[str | None, Header()] = None,
 ) -> OpsMetricsResponse:
-    tenant_hash = hash_tenant_key(x_tms_api_key)
-    shipments = list(
-        db.scalars(select(Shipment).where(Shipment.tenant_hash == tenant_hash)).all()
-    )
-    conversations = list(
-        db.scalars(select(Conversation).where(Conversation.tenant_hash == tenant_hash)).all()
-    )
+    if x_tms_api_key is not None or scope == "default":
+        tenant_hash = hash_tenant_key(x_tms_api_key)
+        shipments = list(
+            db.scalars(select(Shipment).where(Shipment.tenant_hash == tenant_hash)).all()
+        )
+        conversations = list(
+            db.scalars(select(Conversation).where(Conversation.tenant_hash == tenant_hash)).all()
+        )
+    elif scope == "eval":
+        eval_hashes = _eval_tenant_hashes(db)
+        if not eval_hashes:
+            shipments, conversations = [], []
+        else:
+            shipments = list(
+                db.scalars(select(Shipment).where(Shipment.tenant_hash.in_(eval_hashes))).all()
+            )
+            conversations = list(
+                db.scalars(
+                    select(Conversation).where(Conversation.tenant_hash.in_(eval_hashes))
+                ).all()
+            )
+    else:
+        shipments = list(db.scalars(select(Shipment)).all())
+        conversations = list(db.scalars(select(Conversation)).all())
+
     contacted_awbs = {conv.awb for conv in conversations}
     rescued = sum(1 for s in shipments if s.status in RESCUED_STATUSES)
     resolved = sum(1 for s in shipments if s.status in RESOLVED_STATUSES)
@@ -236,15 +385,33 @@ def list_ops_shipments(
     search: Annotated[str | None, Query()] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
+    scope: Annotated[Literal["default", "all", "eval"], Query()] = "default",
     x_tms_api_key: Annotated[str | None, Header()] = None,
 ) -> OpsShipmentsResponse:
-    tenant_hash = hash_tenant_key(x_tms_api_key)
+    use_tenant_filter = x_tms_api_key is not None or scope == "default"
+    if use_tenant_filter:
+        tenant_hash = hash_tenant_key(x_tms_api_key)
+        all_ship_stmt = select(Shipment).where(Shipment.tenant_hash == tenant_hash)
+        stmt = select(Shipment).where(Shipment.tenant_hash == tenant_hash)
+        conv_stmt = select(Conversation).where(Conversation.tenant_hash == tenant_hash)
+    elif scope == "eval":
+        eval_hashes = _eval_tenant_hashes(db)
+        if not eval_hashes:
+            return OpsShipmentsResponse(
+                items=[],
+                total=0,
+                facets=OpsFilterFacets(brands=[], reason_codes=[], statuses=[]),
+            )
+        all_ship_stmt = select(Shipment).where(Shipment.tenant_hash.in_(eval_hashes))
+        stmt = select(Shipment).where(Shipment.tenant_hash.in_(eval_hashes))
+        conv_stmt = select(Conversation).where(Conversation.tenant_hash.in_(eval_hashes))
+    else:
+        all_ship_stmt = select(Shipment)
+        stmt = select(Shipment)
+        conv_stmt = select(Conversation)
+
     all_shipments = list(
-        db.scalars(
-            select(Shipment)
-            .where(Shipment.tenant_hash == tenant_hash)
-            .order_by(Shipment.updated_at.desc())
-        ).all()
+        db.scalars(all_ship_stmt.order_by(Shipment.updated_at.desc())).all()
     )
     facets = OpsFilterFacets(
         brands=sorted({s.brand for s in all_shipments if s.brand}),
@@ -252,7 +419,6 @@ def list_ops_shipments(
         statuses=sorted({s.status for s in all_shipments if s.status}),
     )
 
-    stmt = select(Shipment).where(Shipment.tenant_hash == tenant_hash)
     if status:
         stmt = stmt.where(Shipment.status == status)
     if reason_code:
@@ -273,11 +439,7 @@ def list_ops_shipments(
 
     matched = list(db.scalars(stmt.order_by(Shipment.updated_at.desc())).all())
     conversations = list(
-        db.scalars(
-            select(Conversation)
-            .where(Conversation.tenant_hash == tenant_hash)
-            .order_by(Conversation.created_at.desc())
-        ).all()
+        db.scalars(conv_stmt.order_by(Conversation.created_at.desc())).all()
     )
     latest_conv_by_awb: dict[str, Conversation] = {}
     for conv in conversations:
@@ -345,12 +507,35 @@ async def get_ops_shipment_detail(
     db: Annotated[Session, Depends(get_db)],
     tms_client: Annotated[TMSClient, Depends(get_tms_client)],
     include_tms: Annotated[bool, Query()] = False,
+    scope: Annotated[Literal["default", "all", "eval"], Query()] = "default",
     x_tms_api_key: Annotated[str | None, Header()] = None,
 ) -> OpsShipmentDetailResponse:
-    tenant_hash = hash_tenant_key(x_tms_api_key)
-    shipment = db.scalar(
-        select(Shipment).where(Shipment.tenant_hash == tenant_hash, Shipment.awb == awb)
-    )
+    if x_tms_api_key is not None or scope == "default":
+        tenant_hash = hash_tenant_key(x_tms_api_key)
+        shipment = db.scalar(
+            select(Shipment).where(Shipment.tenant_hash == tenant_hash, Shipment.awb == awb)
+        )
+    elif scope == "eval":
+        eval_hashes = _eval_tenant_hashes(db)
+        shipment = (
+            db.scalar(
+                select(Shipment)
+                .where(Shipment.tenant_hash.in_(eval_hashes), Shipment.awb == awb)
+                .order_by(Shipment.updated_at.desc())
+                .limit(1)
+            )
+            if eval_hashes
+            else None
+        )
+        tenant_hash = shipment.tenant_hash if shipment is not None else ""
+    else:
+        shipment = db.scalar(
+            select(Shipment)
+            .where(Shipment.awb == awb)
+            .order_by(Shipment.updated_at.desc())
+            .limit(1)
+        )
+        tenant_hash = shipment.tenant_hash if shipment is not None else ""
     if shipment is None:
         raise HTTPException(status_code=404, detail="Shipment not found")
 
@@ -617,6 +802,190 @@ async def execute_ops_action(
         actor="ops_human",
         trigger_text="ops_manual_opt_out",
     )
+
+
+@ops_router.get("/resolved-tickets", response_model=ResolvedTicketsResponse)
+def list_resolved_tickets(
+    db: Annotated[Session, Depends(get_db)],
+    search: Annotated[str | None, Query()] = None,
+    action: Annotated[str | None, Query()] = None,
+    language: Annotated[str | None, Query()] = None,
+    brand: Annotated[str | None, Query()] = None,
+    limit: Annotated[int, Query(ge=1, le=500)] = 300,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> ResolvedTicketsResponse:
+    rows = list(
+        db.scalars(
+            select(EvalResolvedTicket).order_by(EvalResolvedTicket.conversation_id.asc())
+        ).all()
+    )
+    total_all = len(rows)
+    passed_all = sum(1 for r in rows if r.passed)
+    rescued_all = sum(
+        1 for r in rows if r.passed and r.action in ("reattempt", "address_update", "prepaid")
+    )
+    total_cost = round(sum(r.cost_inr for r in rows), 4)
+    cost_per_rescued = round(total_cost / rescued_all, 4) if rescued_all > 0 else 0.0
+    accuracy_pct = round((passed_all / total_all) * 100.0, 2) if total_all > 0 else 0.0
+
+    def _breakdown(getter: Any) -> dict[str, ResolvedTicketBreakdownItem]:
+        counts: dict[str, list[Any]] = defaultdict(lambda: [0, 0, 0.0])
+        for r in rows:
+            key = str(getter(r))
+            counts[key][1] += 1
+            counts[key][2] += float(r.cost_inr)
+            if r.passed:
+                counts[key][0] += 1
+        return {
+            key: ResolvedTicketBreakdownItem(
+                passed=int(vals[0]),
+                total=int(vals[1]),
+                pct=round((vals[0] / vals[1]) * 100.0, 1) if vals[1] else 0.0,
+                avg_cost_inr=round(vals[2] / vals[1], 4) if vals[1] else 0.0,
+            )
+            for key, vals in sorted(counts.items())
+        }
+
+    summary = ResolvedTicketSummary(
+        total=total_all,
+        passed=passed_all,
+        failed=total_all - passed_all,
+        accuracy_pct=accuracy_pct,
+        rescued_count=rescued_all,
+        total_cost_inr=total_cost,
+        cost_per_rescued_inr=cost_per_rescued,
+        by_action=_breakdown(lambda r: r.action),
+        by_language=_breakdown(lambda r: r.language),
+        by_brand=_breakdown(lambda r: r.brand),
+    )
+    facets = ResolvedTicketFacets(
+        actions=sorted({r.action for r in rows}),
+        languages=sorted({r.language for r in rows}),
+        brands=sorted({r.brand for r in rows}),
+    )
+
+    needle = (search or "").strip().lower()
+    matched: list[ResolvedTicketListItem] = []
+    for r in rows:
+        if action and r.action != action:
+            continue
+        if language and r.language != language:
+            continue
+        if brand and r.brand != brand:
+            continue
+        summary_line = _build_ticket_summary(r)
+        if needle:
+            turns = r.customer_turns if isinstance(r.customer_turns, list) else []
+            haystack = " ".join(
+                [
+                    r.conversation_id,
+                    r.awb,
+                    r.brand,
+                    r.reason_code,
+                    r.action,
+                    summary_line,
+                    r.opening_message,
+                    " ".join(str(t) for t in turns),
+                ]
+            ).lower()
+            if needle not in haystack:
+                continue
+        matched.append(
+            ResolvedTicketListItem(
+                conversation_id=r.conversation_id,
+                awb=r.awb,
+                brand=r.brand,
+                reason_code=r.reason_code,
+                language=r.language,
+                action=r.action,
+                passed=r.passed,
+                cost_inr=r.cost_inr,
+                latency_sec=r.latency_sec,
+                shipment_status=r.shipment_status,
+                conv_status=r.conv_status,
+                turn_count=len(r.customer_turns) if isinstance(r.customer_turns, list) else 0,
+                summary_line=summary_line,
+            )
+        )
+
+    return ResolvedTicketsResponse(
+        items=matched[offset : offset + limit],
+        total=len(matched),
+        summary=summary,
+        facets=facets,
+    )
+
+
+@ops_router.get("/resolved-tickets/{ticket_id}", response_model=ResolvedTicketDetail)
+def get_resolved_ticket_detail(
+    ticket_id: str,
+    db: Annotated[Session, Depends(get_db)],
+) -> ResolvedTicketDetail:
+    ordered_ids = list(
+        db.scalars(
+            select(EvalResolvedTicket.conversation_id).order_by(
+                EvalResolvedTicket.conversation_id.asc()
+            )
+        ).all()
+    )
+    ticket = db.get(EvalResolvedTicket, ticket_id)
+    if ticket is None:
+        ticket = db.scalar(
+            select(EvalResolvedTicket).where(EvalResolvedTicket.awb == ticket_id).limit(1)
+        )
+    if ticket is None:
+        raise HTTPException(status_code=404, detail="Resolved ticket not found")
+
+    prev_id: str | None = None
+    next_id: str | None = None
+    try:
+        idx = ordered_ids.index(ticket.conversation_id)
+        if idx > 0:
+            prev_id = ordered_ids[idx - 1]
+        if idx < len(ordered_ids) - 1:
+            next_id = ordered_ids[idx + 1]
+    except ValueError:
+        pass
+
+    return ResolvedTicketDetail(
+        conversation_id=ticket.conversation_id,
+        awb=ticket.awb,
+        brand=ticket.brand,
+        reason_code=ticket.reason_code,
+        language=ticket.language,
+        action=ticket.action,
+        passed=ticket.passed,
+        failure_reason=ticket.failure_reason,
+        latency_sec=ticket.latency_sec,
+        input_tokens=ticket.input_tokens,
+        output_tokens=ticket.output_tokens,
+        cost_inr=ticket.cost_inr,
+        opening_message=ticket.opening_message,
+        customer_turns=list(ticket.customer_turns) if isinstance(ticket.customer_turns, list) else [],
+        agent_replies=list(ticket.agent_replies) if isinstance(ticket.agent_replies, list) else [],
+        writes=list(ticket.writes) if isinstance(ticket.writes, list) else [],
+        conv_status=ticket.conv_status,
+        shipment_status=ticket.shipment_status,
+        gold=dict(ticket.gold) if isinstance(ticket.gold, dict) else {},
+        summary_line=_build_ticket_summary(ticket),
+        prev_id=prev_id,
+        next_id=next_id,
+    )
+
+
+@ops_router.get("/llm-quota", response_model=LLMQuotaStatus)
+def get_llm_quota(
+    tracker: Annotated[LLMQuotaTracker, Depends(get_llm_quota_tracker)],
+) -> LLMQuotaStatus:
+    return tracker.get_status()
+
+
+@ops_router.put("/llm-quota", response_model=LLMQuotaStatus)
+def calibrate_llm_quota(
+    payload: LLMQuotaCalibrationRequest,
+    tracker: Annotated[LLMQuotaTracker, Depends(get_llm_quota_tracker)],
+) -> LLMQuotaStatus:
+    return tracker.set_daily_used(payload.daily_used)
 
 
 @ops_router.get("/brands", response_model=list[BrandPolicy])

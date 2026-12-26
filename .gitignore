@@ -1,6 +1,7 @@
 # Environment & secrets
 .env
 .env.local
+.neon
 
 # Python
 .venv/
@@ -25,3 +26,4 @@ dataset/
 # OS
 .DS_Store
 Thumbs.db
+.neon

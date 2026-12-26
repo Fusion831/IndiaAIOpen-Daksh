@@ -1,35 +1,19 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-import redis
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.agent.llm import GeminiLLMClient
 from app.agent.orchestrator import AgentOrchestrator
+from app.agent.quota import LLMQuotaTracker
 from app.agent.safety import install_pii_log_filter
 from app.config import Settings, settings
 from app.db.session import SessionLocal, check_db_connection
-from app.routers import eval_hooks, ops, shipments
+from app.routers import customer, eval_hooks, ops, shipments
 from app.services.writeback import WriteBackService
 from app.tms.client import TMSClient
-
-
-def check_redis_connection() -> bool:
-    client: redis.Redis | None = None
-    try:
-        client = redis.Redis.from_url(
-            settings.redis_url,
-            socket_connect_timeout=2,
-            socket_timeout=2,
-        )
-        return bool(client.ping())
-    except (redis.RedisError, OSError):
-        return False
-    finally:
-        if client is not None:
-            client.close()
 
 
 def create_app(app_settings: Settings | None = None) -> FastAPI:
@@ -47,11 +31,19 @@ def create_app(app_settings: Settings | None = None) -> FastAPI:
             backoff_max_seconds=active_settings.tms_backoff_max_seconds,
         )
         writeback_service = WriteBackService(client, SessionLocal)
+        quota_tracker = LLMQuotaTracker(
+            session_factory=SessionLocal,
+            default_model=active_settings.gemini_model,
+            daily_limit=active_settings.gemini_daily_limit,
+            rpm_limit=active_settings.gemini_rpm_limit,
+            quota_timezone=active_settings.gemini_quota_timezone,
+        )
         llm_client = GeminiLLMClient(
             api_key=active_settings.gemini_api_key,
             model=active_settings.gemini_model,
             max_retries=active_settings.gemini_max_retries,
             max_rpm=active_settings.gemini_max_rpm or None,
+            quota_tracker=quota_tracker,
         )
         orchestrator = AgentOrchestrator(
             client,
@@ -62,6 +54,7 @@ def create_app(app_settings: Settings | None = None) -> FastAPI:
         )
         fastapi_app.state.tms_client = client
         fastapi_app.state.writeback_service = writeback_service
+        fastapi_app.state.llm_quota_tracker = quota_tracker
         fastapi_app.state.agent_orchestrator = orchestrator
         try:
             yield
@@ -85,20 +78,18 @@ def create_app(app_settings: Settings | None = None) -> FastAPI:
     @fastapi_app.get("/health")
     def health() -> JSONResponse:
         db_ok = check_db_connection()
-        redis_ok = check_redis_connection()
-        healthy = db_ok and redis_ok
 
         payload = {
-            "status": "ok" if healthy else "degraded",
+            "status": "ok" if db_ok else "degraded",
             "environment": active_settings.app_env,
             "services": {
                 "database": "ok" if db_ok else "error",
-                "redis": "ok" if redis_ok else "error",
             },
         }
-        return JSONResponse(status_code=200 if healthy else 503, content=payload)
+        return JSONResponse(status_code=200 if db_ok else 503, content=payload)
 
     fastapi_app.include_router(shipments.router)
+    fastapi_app.include_router(customer.router)
     fastapi_app.include_router(ops.ops_router)
     fastapi_app.include_router(ops.webhook_router)
     if active_settings.enable_eval_hooks:
