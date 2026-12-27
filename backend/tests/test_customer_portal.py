@@ -242,6 +242,36 @@ def test_customer_profiles_pincodes_and_cross_language_chat() -> None:
             assert "Oversized Tee" in s_body["messages"][0]["content"]
             assert ndr_get_route.call_count == 0
 
+            bad_city = client.patch(
+                f"/api/customer/conversations/{unique_awb}/details",
+                json={
+                    "profile_id": created_profile_id,
+                    "address": {
+                        "line1": "99 MG Road",
+                        "landmark": "Metro",
+                        "city": "",
+                        "pincode": "560038",
+                    },
+                },
+            )
+            assert bad_city.status_code == 400
+            assert "City is required" in bad_city.json()["detail"]
+
+            unserviceable = client.patch(
+                f"/api/customer/conversations/{unique_awb}/details",
+                json={
+                    "profile_id": created_profile_id,
+                    "address": {
+                        "line1": "99 MG Road",
+                        "landmark": "Metro",
+                        "city": "Mumbai",
+                        "pincode": "400001",
+                    },
+                },
+            )
+            assert unserviceable.status_code == 400
+            assert "not serviceable" in unserviceable.json()["detail"].lower()
+
             bad_pin = client.patch(
                 f"/api/customer/conversations/{unique_awb}/details",
                 json={
@@ -291,6 +321,9 @@ def test_customer_profiles_pincodes_and_cross_language_chat() -> None:
             assert d_body["customer_name"] == "Meera Updated"
             assert d_body["address"]["line1"] == "12 Church Street"
             assert d_body["address"]["pincode"] == "560038"
+            pin_events = [e for e in d_body["local_events"] if e["event_type"] == "pincode_checked"]
+            assert any(e["payload"]["pincode"] == "400001" and e["payload"]["serviceable"] is False for e in pin_events)
+            assert any(e["payload"]["pincode"] == "560038" and e["payload"]["serviceable"] is True for e in pin_events)
             profile_events = [e for e in d_body["local_events"] if e["event_type"] == "profile_updated"]
             assert len(profile_events) == 1
             assert profile_events[0]["payload"]["phone"] == "********3210"

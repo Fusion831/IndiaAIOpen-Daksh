@@ -286,6 +286,10 @@ export interface AppStrings {
     customerFieldLabel: string
     addressFieldLabel: string
     noAddressSet: string
+    cityRequiredError: string
+    unserviceableBlockError: (pin: string) => string
+    tmsVerifiedHint: (pin: string) => string
+    testUnserviceableHint: string
   }
   ops: {
     contacted: string
@@ -925,6 +929,10 @@ export const UI_STRINGS: Record<LanguageCode, AppStrings> = {
       customerFieldLabel: 'Customer',
       addressFieldLabel: 'Address',
       noAddressSet: 'Not set',
+      cityRequiredError: 'City is required when setting a delivery address.',
+      unserviceableBlockError: (pin) => `Pincode ${pin} is not serviceable by Dellivery TMS.`,
+      tmsVerifiedHint: (pin) => `${pin} verified serviceable via TMS`,
+      testUnserviceableHint: 'Test unserviceable:',
     },
     ops: {
       contacted: 'Contacted',
@@ -1624,6 +1632,10 @@ export const UI_STRINGS: Record<LanguageCode, AppStrings> = {
       customerFieldLabel: 'Customer',
       addressFieldLabel: 'Address',
       noAddressSet: 'Set nahi hai',
+      cityRequiredError: 'Address save karne ke liye City zaroori hai.',
+      unserviceableBlockError: (pin) => `Pincode ${pin} Dellivery TMS me serviceable nahi hai.`,
+      tmsVerifiedHint: (pin) => `${pin} TMS se serviceable verify hua`,
+      testUnserviceableHint: 'Unserviceable test:',
     },
     ops: {
       contacted: 'Sampark Hue',
@@ -2323,6 +2335,10 @@ export const UI_STRINGS: Record<LanguageCode, AppStrings> = {
       customerFieldLabel: 'ग्राहक',
       addressFieldLabel: 'पता',
       noAddressSet: 'दर्ज नहीं है',
+      cityRequiredError: 'डिलीवरी पता सहेजने के लिए शहर आवश्यक है।',
+      unserviceableBlockError: (pin) => `पिनकोड ${pin} Dellivery TMS में सेवा योग्य नहीं है।`,
+      tmsVerifiedHint: (pin) => `${pin} TMS द्वारा सेवा योग्य सत्यापित`,
+      testUnserviceableHint: 'अमान्य परीक्षण:',
     },
     ops: {
       contacted: 'संपर्क किए',
@@ -3022,6 +3038,10 @@ export const UI_STRINGS: Record<LanguageCode, AppStrings> = {
       customerFieldLabel: 'வாடிக்கையாளர்',
       addressFieldLabel: 'முகவரி',
       noAddressSet: 'அமைக்கப்படவில்லை',
+      cityRequiredError: 'டெலிவரி முகவரியைச் சேமிக்க நகரம் அவசியம்.',
+      unserviceableBlockError: (pin) => `அஞ்சல் குறியீடு ${pin} Dellivery TMS இல் சேவையில் இல்லை.`,
+      tmsVerifiedHint: (pin) => `${pin} TMS மூலம் சரிபார்க்கப்பட்டது`,
+      testUnserviceableHint: 'சேவை இல்லை சோதனை:',
     },
     ops: {
       contacted: 'தொடர்புகொண்டவை',

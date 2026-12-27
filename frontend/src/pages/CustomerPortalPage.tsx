@@ -105,6 +105,7 @@ export default function CustomerPortalPage() {
   const [reasonCode, setReasonCode] = useState<string>('CUSTOMER_NOT_REACHABLE')
   const [selectedScenarioId, setSelectedScenarioId] = useState<string | null>(null)
   const [recentAwbs, setRecentAwbs] = useState<CustomerConversationState[]>([])
+  const [conversationProfileIds, setConversationProfileIds] = useState<Record<string, string>>({})
   const [conversation, setConversation] = useState<CustomerConversationState | null>(null)
   const [chatText, setChatText] = useState('')
   const [pendingMessage, setPendingMessage] = useState<string | null>(null)
@@ -265,13 +266,17 @@ export default function CustomerPortalPage() {
 
   const openDetailsEditor = () => {
     if (!conversation) return
-    setDetailsName(conversation.customer_name ?? activeProfile?.customer_name ?? '')
-    setDetailsPhone(conversation.phone ?? activeProfile?.phone ?? '')
-    setDetailsLine1(conversation.address.line1 ?? activeProfile?.address.line1 ?? '')
-    setDetailsLandmark(conversation.address.landmark ?? activeProfile?.address.landmark ?? '')
-    setDetailsCity(conversation.address.city ?? activeProfile?.address.city ?? '')
-    setDetailsPincode(conversation.address.pincode ?? activeProfile?.address.pincode ?? '')
-    setSyncSavedProfile(Boolean(activeProfile))
+    const linkedProfileId = conversationProfileIds[conversation.awb]
+    const linkedProfile = linkedProfileId
+      ? profiles.find((p) => p.id === linkedProfileId) ?? null
+      : null
+    setDetailsName(conversation.customer_name ?? linkedProfile?.customer_name ?? '')
+    setDetailsPhone(conversation.phone ?? linkedProfile?.phone ?? '')
+    setDetailsLine1(conversation.address.line1 ?? linkedProfile?.address.line1 ?? '')
+    setDetailsLandmark(conversation.address.landmark ?? linkedProfile?.address.landmark ?? '')
+    setDetailsCity(conversation.address.city ?? linkedProfile?.address.city ?? '')
+    setDetailsPincode(conversation.address.pincode ?? linkedProfile?.address.pincode ?? '')
+    setSyncSavedProfile(Boolean(linkedProfile && !linkedProfile.is_preset))
     setDetailsError(null)
     setDetailsPinCheck(null)
     setEditingDetails(true)
@@ -360,8 +365,18 @@ export default function CustomerPortalPage() {
       setFormError(t.profileRequiredError)
       return
     }
-    if (form.address.pincode.trim() && !/^\d{6}$/.test(form.address.pincode.trim())) {
+    const cleanPin = form.address.pincode.trim()
+    if (cleanPin && !/^\d{6}$/.test(cleanPin)) {
       setFormError(t.pincodeDigitError)
+      return
+    }
+    if ((form.address.line1.trim() || form.address.landmark.trim() || cleanPin) && !form.address.city.trim()) {
+      setFormError(t.cityRequiredError)
+      return
+    }
+    if (pinChecking) return
+    if (cleanPin && pinCheck?.pincode === cleanPin && !pinCheck.serviceable) {
+      setFormError(t.unserviceableBlockError(cleanPin))
       return
     }
     setBusy(true)
@@ -408,6 +423,7 @@ export default function CustomerPortalPage() {
         reason_code: reasonCode,
       })
       setConversation(started)
+      setConversationProfileIds((prev) => ({ ...prev, [started.awb]: activeProfile.id }))
       setRecentAwbs((prev) => [started, ...prev.filter((i) => i.awb !== started.awb)])
     } catch (err) {
       setBanner({
@@ -462,38 +478,56 @@ export default function CustomerPortalPage() {
   const handleSaveConversationDetails = async (shareInChat = false) => {
     if (!conversation) return
     const trimmedPin = detailsPincode.trim()
+    const trimmedLine1 = detailsLine1.trim()
+    const trimmedLandmark = detailsLandmark.trim()
+    const trimmedCity = detailsCity.trim()
+    if ((trimmedLine1 || trimmedLandmark || trimmedPin) && !trimmedCity) {
+      setDetailsError(t.cityRequiredError)
+      return
+    }
     if (trimmedPin && !/^\d{6}$/.test(trimmedPin)) {
       setDetailsError(t.pincodeDigitError)
       return
     }
+    if (detailsPinChecking) return
+    if (trimmedPin && detailsPinCheck?.pincode === trimmedPin && !detailsPinCheck.serviceable) {
+      setDetailsError(t.unserviceableBlockError(trimmedPin))
+      return
+    }
     const trimmedName = detailsName.trim()
     const payloadAddress = {
-      line1: detailsLine1.trim(),
-      landmark: detailsLandmark.trim(),
-      city: detailsCity.trim(),
+      line1: trimmedLine1,
+      landmark: trimmedLandmark,
+      city: trimmedCity,
       pincode: trimmedPin,
     }
+    const linkedProfileId = conversationProfileIds[conversation.awb]
+    const linkedProfile = linkedProfileId
+      ? profiles.find((p) => p.id === linkedProfileId) ?? null
+      : null
     setDetailsBusy(true)
     setDetailsError(null)
     setBanner(null)
     try {
       const updated = await updateCustomerConversationDetails(conversation.awb, {
-        profile_id: syncSavedProfile && activeProfile ? activeProfile.id : undefined,
+        profile_id: syncSavedProfile && linkedProfile ? linkedProfile.id : undefined,
         customer_name: trimmedName || undefined,
         phone: detailsPhone.trim(),
         address: payloadAddress,
       })
       setConversation(updated)
       setRecentAwbs((prev) => prev.map((item) => (item.awb === updated.awb ? updated : item)))
-      if (syncSavedProfile && activeProfile) {
+      if (syncSavedProfile && linkedProfile) {
         const nextProfile: CustomerProfile = {
-          ...activeProfile,
-          customer_name: updated.customer_name ?? activeProfile.customer_name,
+          ...linkedProfile,
+          customer_name: updated.customer_name ?? linkedProfile.customer_name,
           phone: updated.phone,
           address: updated.address,
         }
-        setActiveProfile(nextProfile)
         setProfiles((prev) => prev.map((p) => (p.id === nextProfile.id ? nextProfile : p)))
+        if (activeProfile?.id === nextProfile.id) {
+          setActiveProfile(nextProfile)
+        }
       }
       setEditingDetails(false)
       setBanner({ kind: 'ok', text: t.detailsSavedBanner })
@@ -511,7 +545,14 @@ export default function CustomerPortalPage() {
         }
       }
     } catch (err) {
-      setDetailsError(err instanceof Error ? err.message : t.detailsSaveError)
+      let msg = err instanceof Error ? err.message : t.detailsSaveError
+      try {
+        const parsed = JSON.parse(msg) as { detail?: string }
+        if (parsed.detail) msg = parsed.detail
+      } catch {
+        msg = err instanceof Error ? err.message : t.detailsSaveError
+      }
+      setDetailsError(msg)
     } finally {
       setDetailsBusy(false)
     }
@@ -526,8 +567,24 @@ export default function CustomerPortalPage() {
     }
   }
 
+  const linkedConvProfile =
+    conversation && conversationProfileIds[conversation.awb]
+      ? profiles.find((p) => p.id === conversationProfileIds[conversation.awb]) ?? null
+      : null
   const activeScenario = t.quickScenarios.find((s) => s.id === selectedScenarioId) ?? null
   const isInputDisabled = !conversation || conversation.opted_out
+  const isProfilePinBlocked = Boolean(
+    pinChecking ||
+      (form.address.pincode.trim().length === 6 &&
+        pinCheck?.pincode === form.address.pincode.trim() &&
+        !pinCheck.serviceable),
+  )
+  const isDetailsPinBlocked = Boolean(
+    detailsPinChecking ||
+      (detailsPincode.trim().length === 6 &&
+        detailsPinCheck?.pincode === detailsPincode.trim() &&
+        !detailsPinCheck.serviceable),
+  )
 
   return (
     <div className="min-h-screen bg-[#F7F7F5] text-[#111113]">
@@ -787,7 +844,7 @@ export default function CustomerPortalPage() {
                     />
                   </div>
                   <div>
-                    <div className="mb-1 flex items-center justify-between">
+                    <div className="mb-1 flex items-center justify-between gap-1">
                       <label
                         htmlFor="prof-pincode"
                         className="text-[11px] font-medium text-[#52525B]"
@@ -797,7 +854,7 @@ export default function CustomerPortalPage() {
                       {pinChecking && <span className="text-[10px] text-[#71717A]">{common.checking}</span>}
                       {!pinChecking && pinCheck && (
                         <span
-                          className={`inline-flex items-center gap-0.5 text-[10px] font-medium ${
+                          className={`font-mono-code inline-flex items-center gap-0.5 text-[10px] font-medium ${
                             pinCheck.serviceable ? 'text-[#067647]' : 'text-[#B42318]'
                           }`}
                         >
@@ -806,6 +863,7 @@ export default function CustomerPortalPage() {
                           ) : (
                             <XCircle className="h-3 w-3" />
                           )}
+                          {pinCheck.pincode}{' '}
                           {pinCheck.serviceable ? t.serviceableShort : t.unserviceableShort}
                         </span>
                       )}
@@ -814,42 +872,88 @@ export default function CustomerPortalPage() {
                       id="prof-pincode"
                       name="pincode"
                       type="text"
+                      autoComplete="postal-code"
                       maxLength={6}
                       value={form.address.pincode}
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        const nextPin = e.target.value.replace(/\D/g, '')
+                        const catalogMatch = pincodes.serviceable.find((p) => p.pincode === nextPin)
+                        setPinCheck(null)
+                        setFormError(null)
                         setForm((f) => ({
                           ...f,
-                          address: { ...f.address, pincode: e.target.value.replace(/\D/g, '') },
+                          address: {
+                            ...f.address,
+                            pincode: nextPin,
+                            city: f.address.city.trim() || !catalogMatch ? f.address.city : catalogMatch.city,
+                          },
                         }))
-                      }
+                      }}
                       placeholder="560038"
                       className="font-mono-code h-8 w-full rounded-md border border-[#E5E5E0] bg-white px-2.5 text-[12px] focus:border-[#1D4ED8] focus:outline-none"
                     />
+                    {!pinChecking && pinCheck && (
+                      <p
+                        className={`mt-1 text-[10px] font-medium ${
+                          pinCheck.serviceable ? 'text-[#067647]' : 'text-[#B42318]'
+                        }`}
+                      >
+                        {pinCheck.serviceable
+                          ? t.tmsVerifiedHint(pinCheck.pincode)
+                          : t.unserviceableBlockError(pinCheck.pincode)}
+                      </p>
+                    )}
                   </div>
                 </div>
 
-                <div className="flex flex-wrap gap-1">
-                  {filteredPincodes.slice(0, 6).map((opt) => (
-                    <button
-                      key={opt.pincode}
-                      type="button"
-                      onClick={() =>
-                        setForm((f) => ({
-                          ...f,
-                          address: { ...f.address, city: opt.city, pincode: opt.pincode },
-                        }))
-                      }
-                      className="cursor-pointer rounded-md border border-[#ABEFC6] bg-[#ECFDF3] px-1.5 py-0.5 text-[10px] font-medium text-[#067647]"
-                    >
-                      <span className="font-mono-code">{opt.pincode}</span> {opt.city}
-                    </button>
-                  ))}
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap gap-1">
+                    {filteredPincodes.slice(0, 6).map((opt) => (
+                      <button
+                        key={opt.pincode}
+                        type="button"
+                        onClick={() => {
+                          setPinCheck(null)
+                          setFormError(null)
+                          setForm((f) => ({
+                            ...f,
+                            address: { ...f.address, city: opt.city, pincode: opt.pincode },
+                          }))
+                        }}
+                        className="cursor-pointer rounded-md border border-[#ABEFC6] bg-[#ECFDF3] px-1.5 py-0.5 text-[10px] font-medium text-[#067647]"
+                      >
+                        <span className="font-mono-code">{opt.pincode}</span> {opt.city}
+                      </button>
+                    ))}
+                  </div>
+                  {pincodes.unserviceable_samples.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1 text-[10px] text-[#71717A]">
+                      <span>{t.testUnserviceableHint}</span>
+                      {pincodes.unserviceable_samples.map((opt) => (
+                        <button
+                          key={opt.pincode}
+                          type="button"
+                          onClick={() => {
+                            setPinCheck(null)
+                            setFormError(null)
+                            setForm((f) => ({
+                              ...f,
+                              address: { ...f.address, city: opt.city, pincode: opt.pincode },
+                            }))
+                          }}
+                          className="font-mono-code cursor-pointer rounded-md border border-[#FECDCA] bg-[#FEF3F2] px-1.5 py-0.5 font-medium text-[#B42318]"
+                        >
+                          {opt.pincode}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 <button
                   type="submit"
-                  disabled={busy}
-                  className="h-9 w-full cursor-pointer rounded-md bg-[#1D4ED8] text-[12px] font-semibold text-white hover:bg-[#1E40AF] disabled:opacity-50"
+                  disabled={busy || isProfilePinBlocked}
+                  className="h-9 w-full cursor-pointer rounded-md bg-[#1D4ED8] text-[12px] font-semibold text-white hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {busy ? common.saving : t.saveProfile}
                 </button>
@@ -1051,6 +1155,7 @@ export default function CustomerPortalPage() {
                           id="chat-edit-name"
                           name="customer_name"
                           type="text"
+                          autoComplete="name"
                           value={detailsName}
                           onChange={(e) => setDetailsName(e.target.value)}
                           placeholder={t.customerNamePlaceholder}
@@ -1068,6 +1173,7 @@ export default function CustomerPortalPage() {
                           id="chat-edit-phone"
                           name="phone"
                           type="text"
+                          autoComplete="tel"
                           value={detailsPhone}
                           onChange={(e) => setDetailsPhone(e.target.value)}
                           placeholder={t.phonePlaceholder}
@@ -1085,6 +1191,7 @@ export default function CustomerPortalPage() {
                           id="chat-edit-line1"
                           name="line1"
                           type="text"
+                          autoComplete="street-address"
                           value={detailsLine1}
                           onChange={(e) => setDetailsLine1(e.target.value)}
                           placeholder={t.streetAddressPlaceholder}
@@ -1102,6 +1209,7 @@ export default function CustomerPortalPage() {
                           id="chat-edit-landmark"
                           name="landmark"
                           type="text"
+                          autoComplete="off"
                           value={detailsLandmark}
                           onChange={(e) => setDetailsLandmark(e.target.value)}
                           placeholder={t.landmarkPlaceholder}
@@ -1113,20 +1221,24 @@ export default function CustomerPortalPage() {
                           htmlFor="chat-edit-city"
                           className="mb-1 block text-[10px] font-medium text-[#52525B]"
                         >
-                          {t.cityLabel}
+                          {t.cityLabel} *
                         </label>
                         <input
                           id="chat-edit-city"
                           name="city"
                           type="text"
+                          autoComplete="address-level2"
                           value={detailsCity}
-                          onChange={(e) => setDetailsCity(e.target.value)}
+                          onChange={(e) => {
+                            setDetailsCity(e.target.value)
+                            setDetailsError(null)
+                          }}
                           placeholder={t.cityPlaceholder}
                           className="h-8 w-full rounded-md border border-[#E5E5E0] bg-white px-2.5 text-[12px] focus:border-[#1D4ED8] focus:outline-none"
                         />
                       </div>
                       <div>
-                        <div className="mb-1 flex items-center justify-between">
+                        <div className="mb-1 flex items-center justify-between gap-1">
                           <label
                             htmlFor="chat-edit-pincode"
                             className="text-[10px] font-medium text-[#52525B]"
@@ -1138,7 +1250,7 @@ export default function CustomerPortalPage() {
                           )}
                           {!detailsPinChecking && detailsPinCheck && (
                             <span
-                              className={`inline-flex items-center gap-0.5 text-[10px] font-medium ${
+                              className={`font-mono-code inline-flex items-center gap-0.5 text-[10px] font-medium ${
                                 detailsPinCheck.serviceable ? 'text-[#067647]' : 'text-[#B42318]'
                               }`}
                             >
@@ -1147,6 +1259,7 @@ export default function CustomerPortalPage() {
                               ) : (
                                 <XCircle className="h-3 w-3" />
                               )}
+                              {detailsPinCheck.pincode}{' '}
                               {detailsPinCheck.serviceable
                                 ? t.serviceableShort
                                 : t.unserviceableShort}
@@ -1157,32 +1270,79 @@ export default function CustomerPortalPage() {
                           id="chat-edit-pincode"
                           name="pincode"
                           type="text"
+                          autoComplete="postal-code"
                           maxLength={6}
                           value={detailsPincode}
-                          onChange={(e) => setDetailsPincode(e.target.value.replace(/\D/g, ''))}
+                          onChange={(e) => {
+                            const nextPin = e.target.value.replace(/\D/g, '')
+                            const catalogMatch = pincodes.serviceable.find(
+                              (p) => p.pincode === nextPin,
+                            )
+                            setDetailsPinCheck(null)
+                            setDetailsError(null)
+                            setDetailsPincode(nextPin)
+                            if (catalogMatch && !detailsCity.trim()) {
+                              setDetailsCity(catalogMatch.city)
+                            }
+                          }}
                           placeholder="560038"
                           className="font-mono-code h-8 w-full rounded-md border border-[#E5E5E0] bg-white px-2.5 text-[12px] focus:border-[#1D4ED8] focus:outline-none"
                         />
+                        {!detailsPinChecking && detailsPinCheck && (
+                          <p
+                            className={`mt-1 text-[10px] font-medium ${
+                              detailsPinCheck.serviceable ? 'text-[#067647]' : 'text-[#B42318]'
+                            }`}
+                          >
+                            {detailsPinCheck.serviceable
+                              ? t.tmsVerifiedHint(detailsPinCheck.pincode)
+                              : t.unserviceableBlockError(detailsPinCheck.pincode)}
+                          </p>
+                        )}
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap gap-1">
-                      {filteredDetailsPincodes.slice(0, 6).map((opt) => (
-                        <button
-                          key={opt.pincode}
-                          type="button"
-                          onClick={() => {
-                            setDetailsCity(opt.city)
-                            setDetailsPincode(opt.pincode)
-                          }}
-                          className="cursor-pointer rounded-md border border-[#ABEFC6] bg-[#ECFDF3] px-1.5 py-0.5 text-[10px] font-medium text-[#067647]"
-                        >
-                          <span className="font-mono-code">{opt.pincode}</span> {opt.city}
-                        </button>
-                      ))}
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap gap-1">
+                        {filteredDetailsPincodes.slice(0, 6).map((opt) => (
+                          <button
+                            key={opt.pincode}
+                            type="button"
+                            onClick={() => {
+                              setDetailsPinCheck(null)
+                              setDetailsError(null)
+                              setDetailsCity(opt.city)
+                              setDetailsPincode(opt.pincode)
+                            }}
+                            className="cursor-pointer rounded-md border border-[#ABEFC6] bg-[#ECFDF3] px-1.5 py-0.5 text-[10px] font-medium text-[#067647]"
+                          >
+                            <span className="font-mono-code">{opt.pincode}</span> {opt.city}
+                          </button>
+                        ))}
+                      </div>
+                      {pincodes.unserviceable_samples.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1 text-[10px] text-[#71717A]">
+                          <span>{t.testUnserviceableHint}</span>
+                          {pincodes.unserviceable_samples.map((opt) => (
+                            <button
+                              key={opt.pincode}
+                              type="button"
+                              onClick={() => {
+                                setDetailsPinCheck(null)
+                                setDetailsError(null)
+                                setDetailsCity(opt.city)
+                                setDetailsPincode(opt.pincode)
+                              }}
+                              className="font-mono-code cursor-pointer rounded-md border border-[#FECDCA] bg-[#FEF3F2] px-1.5 py-0.5 font-medium text-[#B42318]"
+                            >
+                              {opt.pincode}
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </div>
 
-                    {activeProfile && (
+                    {linkedConvProfile && (
                       <label
                         htmlFor="chat-edit-sync"
                         className="flex cursor-pointer items-center gap-1.5 text-[11px] text-[#52525B]"
@@ -1195,15 +1355,15 @@ export default function CustomerPortalPage() {
                           onChange={(e) => setSyncSavedProfile(e.target.checked)}
                           className="accent-[#1D4ED8]"
                         />
-                        {t.syncProfileCheckbox}
+                        {t.syncProfileCheckbox} ({getProfileTitle(linkedConvProfile)})
                       </label>
                     )}
 
                     <div className="flex flex-wrap gap-2">
                       <button
                         type="submit"
-                        disabled={detailsBusy}
-                        className="h-8 flex-1 cursor-pointer rounded-md bg-[#1D4ED8] px-3 text-[11px] font-semibold text-white hover:bg-[#1E40AF] disabled:opacity-50"
+                        disabled={detailsBusy || isDetailsPinBlocked}
+                        className="h-8 flex-1 cursor-pointer rounded-md bg-[#1D4ED8] px-3 text-[11px] font-semibold text-white hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         {detailsBusy ? common.saving : t.saveDetailsBtn}
                       </button>
@@ -1211,6 +1371,7 @@ export default function CustomerPortalPage() {
                         type="button"
                         disabled={
                           detailsBusy ||
+                          isDetailsPinBlocked ||
                           conversation.opted_out ||
                           (!detailsLine1.trim() && !detailsPincode.trim())
                         }

@@ -617,10 +617,11 @@ def get_customer_conversation(
 
 
 @router.patch("/conversations/{awb}/details", response_model=CustomerConversationState)
-def update_customer_conversation_details(
+async def update_customer_conversation_details(
     awb: str,
     payload: CustomerConversationDetailsUpdate,
     db: Annotated[Session, Depends(get_db)],
+    tms_client: Annotated[TMSClient, Depends(get_tms_client)],
 ) -> CustomerConversationState:
     tenant_hash = hash_tenant_key()
     conv = db.scalar(
@@ -637,13 +638,43 @@ def update_customer_conversation_details(
 
     cleaned_address: dict[str, str] | None = None
     if payload.address is not None:
+        line1 = payload.address.line1.strip()
+        landmark = payload.address.landmark.strip()
+        city = payload.address.city.strip()
         pin = payload.address.pincode.strip()
-        if pin and not PINCODE_PATTERN.match(pin):
-            raise HTTPException(status_code=400, detail="Pincode must be 6 digits")
+        if (line1 or landmark or pin) and not city:
+            raise HTTPException(
+                status_code=400,
+                detail="City is required when updating delivery address",
+            )
+        if pin:
+            if not PINCODE_PATTERN.match(pin):
+                raise HTTPException(status_code=400, detail="Pincode must be 6 digits")
+            try:
+                pin_result = await tms_client.check_pincode(pin)
+            except TMSAuthError as exc:
+                raise HTTPException(status_code=401, detail="Invalid TMS API key") from exc
+            except TMSError as exc:
+                raise HTTPException(status_code=502, detail=exc.message) from exc
+            append_event(
+                db,
+                tenant_hash=tenant_hash,
+                awb=awb,
+                event_type="pincode_checked",
+                actor="customer",
+                conversation_id=conv.id,
+                payload={"pincode": pin, "serviceable": bool(pin_result.serviceable)},
+            )
+            if not pin_result.serviceable:
+                db.commit()
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Pincode {pin} is not serviceable by the delivery network",
+                )
         cleaned_address = {
-            "line1": payload.address.line1.strip(),
-            "landmark": payload.address.landmark.strip(),
-            "city": payload.address.city.strip(),
+            "line1": line1,
+            "landmark": landmark,
+            "city": city,
             "pincode": pin,
         }
 
