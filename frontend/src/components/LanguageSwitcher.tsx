@@ -1,4 +1,5 @@
 import { useLanguage } from '../context/useLanguage'
+import { UI_STRINGS } from '../i18n'
 import type { LanguageCode } from '../types'
 
 const OPTIONS: { code: LanguageCode; label: string }[] = [
@@ -14,12 +15,13 @@ interface LanguageSwitcherProps {
 
 export default function LanguageSwitcher({ compact = false }: LanguageSwitcherProps) {
   const { language, setLanguage } = useLanguage()
+  const ariaLabel = UI_STRINGS[language].common.languageSelectorAria
 
   return (
     <div
       role="radiogroup"
-      aria-label="Chat language"
-      className="inline-flex items-center rounded-md border border-[#E5E5E0] bg-[#F2F2EE] p-0.5"
+      aria-label={ariaLabel}
+      className="inline-flex shrink-0 items-center rounded-md border border-[#E5E5E0] bg-[#F2F2EE] p-0.5"
     >
       {OPTIONS.map((opt) => {
         const active = language === opt.code
@@ -30,7 +32,7 @@ export default function LanguageSwitcher({ compact = false }: LanguageSwitcherPr
             role="radio"
             aria-checked={active}
             onClick={() => setLanguage(opt.code)}
-            className={`cursor-pointer rounded-[4px] font-medium transition ${
+            className={`cursor-pointer rounded-[4px] font-medium whitespace-nowrap transition ${
               compact ? 'px-2 py-1 text-[11px]' : 'px-2.5 py-1 text-[12px]'
             } ${
               active

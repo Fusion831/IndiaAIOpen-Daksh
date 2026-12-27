@@ -4,6 +4,8 @@ import { ArrowRight, ChevronDown, ChevronLeft, ChevronRight, Search, X } from 'l
 import { fetchResolvedTickets } from '../api'
 import BrandAvatar from '../components/BrandAvatar'
 import StatusPill from '../components/StatusPill'
+import { useLanguage } from '../context/useLanguage'
+import { UI_STRINGS } from '../i18n'
 import { getLanguageLabel, getReasonLabel, getStatusDisplay } from '../labels'
 import type {
   ResolvedTicketFacets,
@@ -16,6 +18,11 @@ const PAGE_SIZE = 25
 
 export default function ResolvedTicketsPage() {
   const navigate = useNavigate()
+  const { language } = useLanguage()
+  const strings = UI_STRINGS[language]
+  const t = strings.tickets
+  const common = strings.common
+
   const [items, setItems] = useState<ResolvedTicketListItem[]>([])
   const [totalFiltered, setTotalFiltered] = useState(0)
   const [summary, setSummary] = useState<ResolvedTicketSummary | null>(null)
@@ -41,11 +48,11 @@ export default function ResolvedTicketsPage() {
       setFacets(res.facets)
       setPage(1)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load resolved tickets')
+      setError(err instanceof Error ? err.message : t.loadError)
     } finally {
       setLoading(false)
     }
-  }, [filters])
+  }, [filters, t.loadError])
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -69,23 +76,23 @@ export default function ResolvedTicketsPage() {
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#E5E5E0] bg-white px-4 py-2.5">
           <div className="flex flex-wrap items-center divide-x divide-[#E5E5E0] text-[12px]">
             <div className="pr-4">
-              <span className="text-[#71717A]">Total </span>
+              <span className="text-[#71717A]">{t.total} </span>
               <span className="font-mono-code font-semibold text-[#111113]">{summary.total}</span>
             </div>
             <div className="px-4">
-              <span className="text-[#71717A]">Accuracy </span>
+              <span className="text-[#71717A]">{t.accuracy} </span>
               <span className="font-mono-code font-semibold text-[#067647]">
                 {summary.accuracy_pct}%
               </span>
             </div>
             <div className="px-4">
-              <span className="text-[#71717A]">Rescued </span>
+              <span className="text-[#71717A]">{t.rescued} </span>
               <span className="font-mono-code font-semibold text-[#111113]">
                 {summary.rescued_count}
               </span>
             </div>
             <div className="pl-4">
-              <span className="text-[#71717A]">Cost / Rescue </span>
+              <span className="text-[#71717A]">{t.costPerRescue} </span>
               <span className="font-mono-code font-semibold text-[#111113]">
                 ₹{summary.cost_per_rescued_inr.toFixed(3)}
               </span>
@@ -97,7 +104,7 @@ export default function ResolvedTicketsPage() {
             onClick={() => setShowBreakdown((v) => !v)}
             className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[#E5E5E0] bg-[#F7F7F5] px-2.5 py-1 text-[11px] font-medium text-[#111113] hover:border-[#D4D4CE]"
           >
-            Outcome breakdown
+            {t.outcomeBreakdown}
             <ChevronDown
               className={`h-3.5 w-3.5 transition-transform ${showBreakdown ? 'rotate-180' : ''}`}
             />
@@ -125,7 +132,9 @@ export default function ResolvedTicketsPage() {
                     : 'border-[#E5E5E0] bg-[#F7F7F5] text-[#111113] hover:border-[#D4D4CE]'
                 }`}
               >
-                <span className="truncate font-medium">{getStatusDisplay(action).label}</span>
+                <span className="truncate font-medium">
+                  {getStatusDisplay(action, language).label}
+                </span>
                 <span className="font-mono-code ml-2 font-semibold">{stat.total}</span>
               </button>
             )
@@ -136,7 +145,7 @@ export default function ResolvedTicketsPage() {
       <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[#E5E5E0] bg-white p-3">
         <div className="relative min-w-[220px] flex-1">
           <label htmlFor="tickets-search" className="sr-only">
-            Search tickets
+            {t.searchAria}
           </label>
           <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[#71717A]" />
           <input
@@ -145,13 +154,13 @@ export default function ResolvedTicketsPage() {
             type="text"
             value={filters.search ?? ''}
             onChange={(e) => setFilters((f) => ({ ...f, search: e.target.value || undefined }))}
-            placeholder="Search AWB, brand, issue, or chat message..."
+            placeholder={t.searchPlaceholder}
             className="h-8 w-full rounded-md border border-[#E5E5E0] bg-white pr-3 pl-8 text-[12px] text-[#111113] placeholder-[#A1A1AA] focus:border-[#1D4ED8] focus:outline-none"
           />
         </div>
 
         <label htmlFor="tickets-outcome" className="sr-only">
-          Filter by outcome
+          {t.filterOutcomeAria}
         </label>
         <select
           id="tickets-outcome"
@@ -160,16 +169,16 @@ export default function ResolvedTicketsPage() {
           onChange={(e) => setFilters((f) => ({ ...f, action: e.target.value || undefined }))}
           className="h-8 rounded-md border border-[#E5E5E0] bg-white px-2.5 text-[12px] text-[#111113] focus:border-[#1D4ED8] focus:outline-none"
         >
-          <option value="">All outcomes</option>
+          <option value="">{t.allOutcomes}</option>
           {facets.actions.map((a) => (
             <option key={a} value={a}>
-              {getStatusDisplay(a).label}
+              {getStatusDisplay(a, language).label}
             </option>
           ))}
         </select>
 
         <label htmlFor="tickets-lang" className="sr-only">
-          Filter by language
+          {t.filterLangAria}
         </label>
         <select
           id="tickets-lang"
@@ -178,16 +187,16 @@ export default function ResolvedTicketsPage() {
           onChange={(e) => setFilters((f) => ({ ...f, language: e.target.value || undefined }))}
           className="h-8 rounded-md border border-[#E5E5E0] bg-white px-2.5 text-[12px] text-[#111113] focus:border-[#1D4ED8] focus:outline-none"
         >
-          <option value="">All languages</option>
+          <option value="">{t.allLanguages}</option>
           {facets.languages.map((l) => (
             <option key={l} value={l}>
-              {getLanguageLabel(l)}
+              {getLanguageLabel(l, language)}
             </option>
           ))}
         </select>
 
         <label htmlFor="tickets-brand" className="sr-only">
-          Filter by brand
+          {t.filterBrandAria}
         </label>
         <select
           id="tickets-brand"
@@ -196,7 +205,7 @@ export default function ResolvedTicketsPage() {
           onChange={(e) => setFilters((f) => ({ ...f, brand: e.target.value || undefined }))}
           className="h-8 rounded-md border border-[#E5E5E0] bg-white px-2.5 text-[12px] text-[#111113] focus:border-[#1D4ED8] focus:outline-none"
         >
-          <option value="">All brands</option>
+          <option value="">{t.allBrands}</option>
           {facets.brands.map((b) => (
             <option key={b} value={b}>
               {b}
@@ -211,12 +220,12 @@ export default function ResolvedTicketsPage() {
             className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-md border border-[#E5E5E0] bg-[#F7F7F5] px-2.5 text-[12px] text-[#52525B] hover:text-[#111113]"
           >
             <X className="h-3.5 w-3.5" />
-            Clear
+            {common.clear}
           </button>
         )}
 
         <span className="font-mono-code ml-auto text-[11px] text-[#71717A]">
-          {totalFiltered} matching
+          {t.matchingCount(totalFiltered)}
         </span>
       </div>
 
@@ -234,16 +243,16 @@ export default function ResolvedTicketsPage() {
         </div>
       ) : items.length === 0 ? (
         <div className="rounded-lg border border-dashed border-[#D4D4CE] bg-white px-6 py-12 text-center">
-          <p className="text-[13px] font-medium text-[#111113]">No tickets match those filters</p>
+          <p className="text-[13px] font-medium text-[#111113]">{t.noMatch}</p>
         </div>
       ) : (
         <section className="overflow-hidden rounded-lg border border-[#E5E5E0] bg-white">
           <div className="hidden grid-cols-12 gap-3 border-b border-[#E5E5E0] bg-[#F7F7F5] px-4 py-2.5 text-[10px] font-semibold tracking-[0.06em] text-[#71717A] uppercase md:grid">
-            <span className="col-span-2">AWB</span>
-            <span className="col-span-2">Brand / Lang</span>
-            <span className="col-span-4">Summary</span>
-            <span className="col-span-2">Issue</span>
-            <span className="col-span-2 text-right">Outcome</span>
+            <span className="col-span-2">{t.awbHeader}</span>
+            <span className="col-span-2">{t.brandLangHeader}</span>
+            <span className="col-span-4">{t.summaryHeader}</span>
+            <span className="col-span-2">{t.issueHeader}</span>
+            <span className="col-span-2 text-right">{t.outcomeHeader}</span>
           </div>
 
           <div className="divide-y divide-[#E5E5E0]">
@@ -264,14 +273,16 @@ export default function ResolvedTicketsPage() {
                 </div>
                 <div className="md:col-span-2">
                   <p className="truncate text-[12px] font-medium text-[#111113]">{ticket.brand}</p>
-                  <p className="text-[11px] text-[#71717A]">{getLanguageLabel(ticket.language)}</p>
+                  <p className="text-[11px] text-[#71717A]">
+                    {getLanguageLabel(ticket.language, language)}
+                  </p>
                 </div>
                 <div className="md:col-span-4">
                   <p className="text-[12px] leading-snug text-[#3F3F46]">{ticket.summary_line}</p>
                 </div>
                 <div className="md:col-span-2">
                   <p className="truncate text-[11px] text-[#52525B]">
-                    {getReasonLabel(ticket.reason_code)}
+                    {getReasonLabel(ticket.reason_code, language)}
                   </p>
                 </div>
                 <div className="flex items-center justify-end gap-2 md:col-span-2">
@@ -284,8 +295,11 @@ export default function ResolvedTicketsPage() {
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E5E5E0] bg-[#F7F7F5] px-4 py-2.5 text-[12px] text-[#52525B]">
             <span className="font-mono-code text-[11px]">
-              Showing {(safePage - 1) * PAGE_SIZE + 1}–
-              {Math.min(safePage * PAGE_SIZE, items.length)} of {items.length}
+              {t.showing(
+                (safePage - 1) * PAGE_SIZE + 1,
+                Math.min(safePage * PAGE_SIZE, items.length),
+                items.length,
+              )}
             </span>
             <div className="flex items-center gap-1.5">
               <button
@@ -295,7 +309,7 @@ export default function ResolvedTicketsPage() {
                 className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border border-[#E5E5E0] bg-white px-2 text-[11px] font-medium text-[#111113] disabled:opacity-40"
               >
                 <ChevronLeft className="h-3.5 w-3.5" />
-                Prev
+                {common.prev}
               </button>
               <span className="font-mono-code px-2 text-[11px]">
                 {safePage} / {totalPages}
@@ -306,7 +320,7 @@ export default function ResolvedTicketsPage() {
                 onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
                 className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border border-[#E5E5E0] bg-white px-2 text-[11px] font-medium text-[#111113] disabled:opacity-40"
               >
-                Next
+                {common.next}
                 <ChevronRight className="h-3.5 w-3.5" />
               </button>
             </div>

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { RefreshCw, Search } from 'lucide-react'
 import { fetchAuditEvents } from '../api'
+import { useLanguage } from '../context/useLanguage'
+import { UI_STRINGS } from '../i18n'
 import { getEventLabel } from '../labels'
 import type { GlobalAuditEventItem } from '../types'
 
@@ -24,6 +26,9 @@ function highlightRedactions(raw: string) {
 }
 
 export default function AuditLogPage() {
+  const { language } = useLanguage()
+  const t = UI_STRINGS[language].audit
+
   const [items, setItems] = useState<GlobalAuditEventItem[]>([])
   const [total, setTotal] = useState(0)
   const [eventTypes, setEventTypes] = useState<string[]>([])
@@ -64,7 +69,7 @@ export default function AuditLogPage() {
         <div className="flex flex-1 flex-wrap items-center gap-2">
           <div className="relative min-w-[200px] flex-1">
             <label htmlFor="audit-awb-search" className="sr-only">
-              Filter by AWB
+              {t.filterAwbAria}
             </label>
             <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[#71717A]" />
             <input
@@ -73,12 +78,12 @@ export default function AuditLogPage() {
               type="text"
               value={searchAwb}
               onChange={(e) => setSearchAwb(e.target.value)}
-              placeholder="Filter by AWB..."
+              placeholder={t.filterAwbPlaceholder}
               className="h-8 w-full rounded-md border border-[#E5E5E0] bg-white pr-3 pl-8 text-[12px] text-[#111113] placeholder-[#A1A1AA] focus:border-[#1D4ED8] focus:outline-none"
             />
           </div>
           <label htmlFor="audit-event-filter" className="sr-only">
-            Filter by event type
+            {t.filterEventAria}
           </label>
           <select
             id="audit-event-filter"
@@ -87,15 +92,15 @@ export default function AuditLogPage() {
             onChange={(e) => setEventType(e.target.value)}
             className="h-8 rounded-md border border-[#E5E5E0] bg-white px-2.5 text-[12px] text-[#111113] focus:border-[#1D4ED8] focus:outline-none"
           >
-            <option value="">All events</option>
+            <option value="">{t.allEvents}</option>
             {eventTypes.map((et) => (
               <option key={et} value={et}>
-                {getEventLabel(et)}
+                {getEventLabel(et, language)}
               </option>
             ))}
           </select>
           <label htmlFor="audit-actor-filter" className="sr-only">
-            Filter by actor
+            {t.filterActorAria}
           </label>
           <select
             id="audit-actor-filter"
@@ -104,7 +109,7 @@ export default function AuditLogPage() {
             onChange={(e) => setActor(e.target.value)}
             className="h-8 rounded-md border border-[#E5E5E0] bg-white px-2.5 text-[12px] text-[#111113] focus:border-[#1D4ED8] focus:outline-none"
           >
-            <option value="">All actors</option>
+            <option value="">{t.allActors}</option>
             {actors.map((a) => (
               <option key={a} value={a}>
                 {a}
@@ -117,18 +122,16 @@ export default function AuditLogPage() {
           type="button"
           onClick={() => void load()}
           disabled={loading}
-          className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-[#E5E5E0] bg-[#F7F7F5] px-3 text-[12px] font-medium text-[#111113] hover:bg-[#F2F2EE] disabled:opacity-50"
+          className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-[#E5E5E0] bg-[#F7F7F5] px-3 text-[12px] font-medium whitespace-nowrap text-[#111113] hover:bg-[#F2F2EE] disabled:opacity-50"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-          Refresh ({total})
+          {t.refreshCount(total)}
         </button>
       </div>
 
       <div className="overflow-hidden rounded-lg border border-[#E5E5E0] bg-white">
         {items.length === 0 ? (
-          <div className="px-6 py-12 text-center text-[13px] text-[#71717A]">
-            No audit events match those filters.
-          </div>
+          <div className="px-6 py-12 text-center text-[13px] text-[#71717A]">{t.emptyState}</div>
         ) : (
           <div className="divide-y divide-[#E5E5E0]">
             {items.map((ev) => (
@@ -139,7 +142,7 @@ export default function AuditLogPage() {
                       {ev.awb}
                     </span>
                     <span className="text-[13px] font-medium text-[#111113]">
-                      {getEventLabel(ev.event_type)}
+                      {getEventLabel(ev.event_type, language)}
                     </span>
                     <span className="rounded-md border border-[#E4E4E7] bg-[#F4F4F5] px-1.5 py-0.5 text-[10px] font-medium text-[#3F3F46] uppercase">
                       {ev.actor}

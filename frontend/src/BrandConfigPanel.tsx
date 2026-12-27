@@ -2,11 +2,13 @@ import { useState } from 'react'
 import { Save } from 'lucide-react'
 import { updateBrandConfig } from './api'
 import BrandAvatar from './components/BrandAvatar'
+import { useLanguage } from './context/useLanguage'
+import { UI_STRINGS } from './i18n'
 import {
-  BRAND_ACTION_LABELS,
   BRAND_LANGUAGE_OPTIONS,
-  BRAND_TONE_DESCRIPTIONS,
-  BRAND_TONE_LABELS,
+  getBrandActionLabel,
+  getBrandToneDescription,
+  getBrandToneLabel,
   getLanguageLabel,
 } from './labels'
 import type { BrandAction, BrandPolicy, BrandTone, LanguageCode } from './types'
@@ -27,6 +29,11 @@ export default function BrandConfigPanel({
   onError,
   onSaved,
 }: BrandConfigPanelProps) {
+  const { language } = useLanguage()
+  const strings = UI_STRINGS[language]
+  const t = strings.brands
+  const common = strings.common
+
   const [savingBrand, setSavingBrand] = useState<string | null>(null)
   const [drafts, setDrafts] = useState<Record<string, BrandPolicy>>({})
 
@@ -75,7 +82,7 @@ export default function BrandConfigPanel({
         delete copy[policy.brand]
         return copy
       })
-      onSaved(`Saved policy for ${policy.brand}.`)
+      onSaved(t.savedPolicyBanner(policy.brand))
     } catch (err) {
       onError(err)
     } finally {
@@ -92,10 +99,7 @@ export default function BrandConfigPanel({
         const toneSelectId = `brand-tone-${policy.brand.toLowerCase().replace(/\s+/g, '-')}`
 
         return (
-          <div
-            key={policy.brand}
-            className="rounded-lg border border-[#E5E5E0] bg-white p-5"
-          >
+          <div key={policy.brand} className="rounded-lg border border-[#E5E5E0] bg-white p-5">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3">
                 <BrandAvatar brand={policy.brand} size="lg" />
@@ -104,7 +108,7 @@ export default function BrandConfigPanel({
                     {policy.brand}
                   </h3>
                   <p className="text-[11px] text-[#71717A]">
-                    {policy.is_custom ? 'Custom policy active' : 'Default policy'}
+                    {policy.is_custom ? t.customPolicyActive : t.defaultPolicy}
                   </p>
                 </div>
               </div>
@@ -112,10 +116,10 @@ export default function BrandConfigPanel({
                 type="button"
                 disabled={!isDirty || isSaving}
                 onClick={() => void handleSave(policy)}
-                className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md bg-[#1D4ED8] px-3 text-[12px] font-medium text-white transition hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:bg-[#E4E4E7] disabled:text-[#71717A]"
+                className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md bg-[#1D4ED8] px-3 text-[12px] font-medium whitespace-nowrap text-white transition hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:bg-[#E4E4E7] disabled:text-[#71717A]"
               >
                 <Save className="h-3.5 w-3.5" />
-                {isSaving ? 'Saving...' : 'Save'}
+                {isSaving ? common.saving : common.save}
               </button>
             </div>
 
@@ -125,7 +129,7 @@ export default function BrandConfigPanel({
                   htmlFor={toneSelectId}
                   className="mb-1.5 block text-[11px] font-semibold tracking-[0.04em] text-[#52525B] uppercase"
                 >
-                  Conversation Tone
+                  {t.conversationTone}
                 </label>
                 <select
                   id={toneSelectId}
@@ -136,18 +140,18 @@ export default function BrandConfigPanel({
                 >
                   {ALL_TONES.map((tone) => (
                     <option key={tone} value={tone}>
-                      {BRAND_TONE_LABELS[tone]}
+                      {getBrandToneLabel(tone, language)}
                     </option>
                   ))}
                 </select>
                 <p className="mt-1 text-[11px] text-[#71717A]">
-                  {BRAND_TONE_DESCRIPTIONS[draft.tone]}
+                  {getBrandToneDescription(draft.tone, language)}
                 </p>
               </div>
 
               <div>
                 <p className="mb-1.5 text-[11px] font-semibold tracking-[0.04em] text-[#52525B] uppercase">
-                  Allowed Actions
+                  {t.allowedActions}
                 </p>
                 <div className="flex flex-wrap gap-1.5">
                   {ALL_ACTIONS.map((action) => {
@@ -165,7 +169,7 @@ export default function BrandConfigPanel({
                             : 'border-[#E5E5E0] bg-[#F7F7F5] text-[#52525B] hover:border-[#D4D4CE] hover:text-[#111113]'
                         } ${locked ? 'cursor-not-allowed opacity-75' : 'cursor-pointer'}`}
                       >
-                        {BRAND_ACTION_LABELS[action]}
+                        {getBrandActionLabel(action, language)}
                       </button>
                     )
                   })}
@@ -174,7 +178,7 @@ export default function BrandConfigPanel({
 
               <div>
                 <p className="mb-1.5 text-[11px] font-semibold tracking-[0.04em] text-[#52525B] uppercase">
-                  Enabled Languages
+                  {t.enabledLanguages}
                 </p>
                 <div className="flex flex-wrap gap-1.5">
                   {BRAND_LANGUAGE_OPTIONS.map((lang) => {
@@ -190,7 +194,7 @@ export default function BrandConfigPanel({
                             : 'border-[#E5E5E0] bg-[#F7F7F5] text-[#52525B] hover:border-[#D4D4CE] hover:text-[#111113]'
                         }`}
                       >
-                        {getLanguageLabel(lang)}
+                        {getLanguageLabel(lang, language)}
                       </button>
                     )
                   })}

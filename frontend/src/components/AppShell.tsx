@@ -15,48 +15,19 @@ import {
 } from 'lucide-react'
 import { calibrateLlmQuota, fetchHealth, fetchLlmQuota } from '../api'
 import { useAuth } from '../context/useAuth'
+import { useLanguage } from '../context/useLanguage'
+import { UI_STRINGS } from '../i18n'
 import type { HealthResponse, LLMQuotaStatus } from '../types'
-
-function pageMeta(pathname: string): { title: string; subtitle: string } {
-  if (pathname.startsWith('/resolved-tickets/')) {
-    return {
-      title: 'Conversation Transcript',
-      subtitle: 'Complete customer dialogue and write-back outcome',
-    }
-  }
-  if (pathname.startsWith('/resolved-tickets')) {
-    return {
-      title: 'Resolved Tickets',
-      subtitle: 'Audit archive of completed recovery conversations',
-    }
-  }
-  if (pathname.startsWith('/audit')) {
-    return {
-      title: 'Audit Trail',
-      subtitle: 'Append-only shipment event log and idempotency records',
-    }
-  }
-  if (pathname.startsWith('/brands')) {
-    return {
-      title: 'Brand Policies',
-      subtitle: 'Tone, allowed actions, and supported languages per brand',
-    }
-  }
-  if (pathname.startsWith('/guardrails')) {
-    return {
-      title: 'Guardrails & Quality',
-      subtitle: 'PII masking inspector, safety policies, and outcome benchmarks',
-    }
-  }
-  return {
-    title: 'Control Tower',
-    subtitle: 'Active NDR queue, conversations, and live TMS audit trail',
-  }
-}
+import LanguageSwitcher from './LanguageSwitcher'
 
 export default function AppShell() {
   const location = useLocation()
   const { user, logout } = useAuth()
+  const { language } = useLanguage()
+  const strings = UI_STRINGS[language]
+  const t = strings.nav
+  const common = strings.common
+
   const [health, setHealth] = useState<HealthResponse | null>(null)
   const [quota, setQuota] = useState<LLMQuotaStatus | null>(null)
   const [quotaOpen, setQuotaOpen] = useState(false)
@@ -75,7 +46,18 @@ export default function AppShell() {
     return () => window.clearInterval(id)
   }, [])
 
-  const meta = pageMeta(location.pathname)
+  const meta = location.pathname.startsWith('/resolved-tickets/')
+    ? t.pageMeta.transcript
+    : location.pathname.startsWith('/resolved-tickets')
+      ? t.pageMeta.tickets
+      : location.pathname.startsWith('/audit')
+        ? t.pageMeta.audit
+        : location.pathname.startsWith('/brands')
+          ? t.pageMeta.brands
+          : location.pathname.startsWith('/guardrails')
+            ? t.pageMeta.guardrails
+            : t.pageMeta.ops
+
   const isOpsLocked = location.pathname.startsWith('/ops')
 
   const handleCalibrate = async (event: React.FormEvent) => {
@@ -102,7 +84,7 @@ export default function AppShell() {
 
   return (
     <div className="flex min-h-screen bg-[#F7F7F5] text-[#111113]">
-      <aside className="hidden w-[224px] shrink-0 flex-col border-r border-[#E5E5E0] bg-white lg:sticky lg:top-0 lg:flex lg:h-screen">
+      <aside className="hidden w-[228px] shrink-0 flex-col border-r border-[#E5E5E0] bg-white lg:sticky lg:top-0 lg:flex lg:h-screen">
         <Link
           to="/"
           className="flex h-14 items-center gap-2.5 border-b border-[#E5E5E0] px-4 transition hover:bg-[#F7F7F5]"
@@ -114,62 +96,62 @@ export default function AppShell() {
             <p className="font-display truncate text-[14px] font-bold tracking-tight text-[#111113]">
               Dellivery
             </p>
-            <p className="font-mono-code truncate text-[10px] text-[#71717A]">NDR Ops</p>
+            <p className="font-mono-code truncate text-[10px] text-[#71717A]">{t.brandTag}</p>
           </div>
         </Link>
 
-        <nav className="flex-1 space-y-0.5 overflow-y-auto p-3" aria-label="Operations navigation">
+        <nav className="flex-1 space-y-0.5 overflow-y-auto p-3" aria-label={t.opsNavAria}>
           <p className="mb-1.5 px-2.5 text-[10px] font-semibold tracking-[0.08em] text-[#71717A] uppercase">
-            Operations
+            {t.operationsSection}
           </p>
           <NavLink to="/ops" className={navClass}>
             <span className="flex items-center gap-2.5">
-              <LayoutDashboard className="h-4 w-4" />
-              Control Tower
+              <LayoutDashboard className="h-4 w-4 shrink-0" />
+              <span className="truncate">{t.controlTower}</span>
             </span>
           </NavLink>
           <NavLink to="/resolved-tickets" className={navClass}>
             <span className="flex items-center gap-2.5">
-              <CheckCircle2 className="h-4 w-4" />
-              Resolved Tickets
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+              <span className="truncate">{t.resolvedTickets}</span>
             </span>
           </NavLink>
           <NavLink to="/audit" className={navClass}>
             <span className="flex items-center gap-2.5">
-              <ScrollText className="h-4 w-4" />
-              Audit Trail
+              <ScrollText className="h-4 w-4 shrink-0" />
+              <span className="truncate">{t.auditTrail}</span>
             </span>
           </NavLink>
           <NavLink to="/brands" className={navClass}>
             <span className="flex items-center gap-2.5">
-              <SlidersHorizontal className="h-4 w-4" />
-              Brand Policies
+              <SlidersHorizontal className="h-4 w-4 shrink-0" />
+              <span className="truncate">{t.brandPolicies}</span>
             </span>
           </NavLink>
 
           <div className="pt-5">
             <p className="mb-1.5 px-2.5 text-[10px] font-semibold tracking-[0.08em] text-[#71717A] uppercase">
-              Quality & Tools
+              {t.qualityToolsSection}
             </p>
             <NavLink to="/guardrails" className={navClass}>
               <span className="flex items-center gap-2.5">
-                <ShieldCheck className="h-4 w-4" />
-                Guardrails
+                <ShieldCheck className="h-4 w-4 shrink-0" />
+                <span className="truncate">{t.guardrails}</span>
               </span>
             </NavLink>
             <NavLink to="/chat" className={navClass}>
-              <span className="flex w-full items-center justify-between">
-                <span className="flex items-center gap-2.5">
-                  <MessageSquare className="h-4 w-4" />
-                  Customer Chat
+              <span className="flex w-full items-center justify-between gap-2">
+                <span className="flex min-w-0 items-center gap-2.5">
+                  <MessageSquare className="h-4 w-4 shrink-0" />
+                  <span className="truncate">{t.customerChat}</span>
                 </span>
-                <ExternalLink className="h-3 w-3 opacity-60" />
+                <ExternalLink className="h-3 w-3 shrink-0 opacity-60" />
               </span>
             </NavLink>
             <NavLink to="/setup" className={navClass}>
               <span className="flex items-center gap-2.5">
-                <Wrench className="h-4 w-4" />
-                Developer Setup
+                <Wrench className="h-4 w-4 shrink-0" />
+                <span className="truncate">{t.developerSetup}</span>
               </span>
             </NavLink>
           </div>
@@ -184,7 +166,7 @@ export default function AppShell() {
               </span>
               <button
                 type="button"
-                aria-label="Sign out"
+                aria-label={t.signOut}
                 onClick={() => void logout()}
                 className="cursor-pointer text-[#71717A] hover:text-[#111113]"
               >
@@ -197,29 +179,29 @@ export default function AppShell() {
               className="flex items-center justify-center gap-1.5 rounded-md border border-[#E5E5E0] bg-white px-3 py-1.5 text-[12px] font-medium text-[#111113] transition hover:bg-[#F7F7F5]"
             >
               <LogIn className="h-3.5 w-3.5 text-[#52525B]" />
-              Sign In
+              {t.signIn}
             </Link>
           )}
 
           <div className="relative rounded-md border border-[#E5E5E0] bg-[#F7F7F5] p-2.5 text-[11px]">
-            <div className="flex items-center justify-between">
-              <span className="text-[#52525B]">API Status</span>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[#52525B]">{t.apiStatus}</span>
               <span
-                className={`font-medium ${
+                className={`font-medium whitespace-nowrap ${
                   health?.status === 'ok' ? 'text-[#067647]' : 'text-[#B42318]'
                 }`}
               >
-                {health?.status === 'ok' ? 'Connected' : 'Offline'}
+                {health?.status === 'ok' ? t.connected : t.offline}
               </span>
             </div>
             {quota && (
               <button
                 type="button"
                 onClick={() => setQuotaOpen((v) => !v)}
-                className="mt-2 flex w-full cursor-pointer items-center justify-between border-t border-[#E5E5E0] pt-2 text-left"
+                className="mt-2 flex w-full cursor-pointer items-center justify-between gap-2 border-t border-[#E5E5E0] pt-2 text-left"
               >
-                <span className="text-[#52525B]">Daily Quota</span>
-                <span className="font-mono-code font-medium text-[#111113]">
+                <span className="text-[#52525B]">{t.dailyQuota}</span>
+                <span className="font-mono-code font-medium whitespace-nowrap text-[#111113]">
                   {quota.daily_remaining ?? '∞'}/{quota.daily_limit || '∞'}
                 </span>
               </button>
@@ -229,21 +211,21 @@ export default function AppShell() {
                 onSubmit={(e) => void handleCalibrate(e)}
                 className="fade-in absolute right-0 bottom-full left-0 z-40 mb-2 rounded-lg border border-[#D4D4CE] bg-white p-3 shadow-md"
               >
-                <div className="mb-2 flex items-center justify-between">
+                <div className="mb-2 flex items-center justify-between gap-2">
                   <span className="text-[11px] font-semibold text-[#111113]">
-                    Adjust Used Today
+                    {t.adjustUsedToday}
                   </span>
                   <button
                     type="button"
                     onClick={() => setQuotaOpen(false)}
                     className="cursor-pointer text-[11px] text-[#71717A] hover:text-[#111113]"
                   >
-                    Close
+                    {common.close}
                   </button>
                 </div>
                 <div className="flex gap-1.5">
                   <label htmlFor="quota-calibrate-input" className="sr-only">
-                    Used today count
+                    {t.usedTodayAria}
                   </label>
                   <input
                     id="quota-calibrate-input"
@@ -260,7 +242,7 @@ export default function AppShell() {
                     disabled={calBusy}
                     className="cursor-pointer rounded-md bg-[#1D4ED8] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#1E40AF] disabled:opacity-50"
                   >
-                    Save
+                    {common.save}
                   </button>
                 </div>
               </form>
@@ -270,71 +252,72 @@ export default function AppShell() {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-4 border-b border-[#E5E5E0] bg-white px-5">
+        <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-[#E5E5E0] bg-white px-4 lg:px-5">
           <div className="flex min-w-0 items-center gap-3">
-            <nav className="flex items-center gap-1 lg:hidden" aria-label="Mobile ops navigation">
+            <nav className="flex items-center gap-1 lg:hidden" aria-label={t.mobileOpsNavAria}>
               <NavLink
                 to="/ops"
                 className={({ isActive }) =>
-                  `rounded-md px-2 py-1 text-[11px] font-medium ${
+                  `rounded-md px-2 py-1 text-[11px] font-medium whitespace-nowrap ${
                     isActive ? 'bg-[#EFF6FF] text-[#1E40AF]' : 'text-[#52525B]'
                   }`
                 }
               >
-                Ops
+                {t.mobileOps}
               </NavLink>
               <NavLink
                 to="/resolved-tickets"
                 className={({ isActive }) =>
-                  `rounded-md px-2 py-1 text-[11px] font-medium ${
+                  `rounded-md px-2 py-1 text-[11px] font-medium whitespace-nowrap ${
                     isActive ? 'bg-[#EFF6FF] text-[#1E40AF]' : 'text-[#52525B]'
                   }`
                 }
               >
-                Tickets
+                {t.mobileTickets}
               </NavLink>
               <NavLink
                 to="/guardrails"
                 className={({ isActive }) =>
-                  `rounded-md px-2 py-1 text-[11px] font-medium ${
+                  `rounded-md px-2 py-1 text-[11px] font-medium whitespace-nowrap ${
                     isActive ? 'bg-[#EFF6FF] text-[#1E40AF]' : 'text-[#52525B]'
                   }`
                 }
               >
-                Safety
+                {t.mobileSafety}
               </NavLink>
               <NavLink
                 to="/brands"
                 className={({ isActive }) =>
-                  `rounded-md px-2 py-1 text-[11px] font-medium ${
+                  `rounded-md px-2 py-1 text-[11px] font-medium whitespace-nowrap ${
                     isActive ? 'bg-[#EFF6FF] text-[#1E40AF]' : 'text-[#52525B]'
                   }`
                 }
               >
-                Brands
+                {t.mobileBrands}
               </NavLink>
             </nav>
-            <div className="min-w-0">
+            <div className="hidden min-w-0 sm:block">
               <h1 className="font-display truncate text-[15px] font-semibold text-[#111113]">
                 {meta.title}
               </h1>
-              <p className="hidden truncate text-[12px] text-[#71717A] sm:block">{meta.subtitle}</p>
+              <p className="hidden truncate text-[12px] text-[#71717A] md:block">{meta.subtitle}</p>
             </div>
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
+            <LanguageSwitcher compact />
             <Link
               to="/chat"
-              className="hidden items-center gap-1.5 rounded-md border border-[#E5E5E0] bg-white px-3 py-1.5 text-[12px] font-medium text-[#111113] transition hover:bg-[#F7F7F5] sm:inline-flex"
+              className="hidden items-center gap-1.5 rounded-md border border-[#E5E5E0] bg-white px-2.5 py-1.5 text-[12px] font-medium whitespace-nowrap text-[#111113] transition hover:bg-[#F7F7F5] xl:inline-flex"
             >
               <MessageSquare className="h-3.5 w-3.5 text-[#52525B]" />
-              Customer Chat
+              {t.customerChat}
             </Link>
             <Link
               to="/workspace"
-              className="rounded-md bg-[#111113] px-3 py-1.5 text-[12px] font-medium text-white transition hover:bg-[#27272A]"
+              className="hidden rounded-md bg-[#111113] px-3 py-1.5 text-[12px] font-medium whitespace-nowrap text-white transition hover:bg-[#27272A] sm:inline-flex"
             >
-              Switch View
+              {t.switchView}
             </Link>
           </div>
         </header>

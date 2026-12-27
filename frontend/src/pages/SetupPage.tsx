@@ -11,6 +11,8 @@ import {
   fetchResolvedTickets,
 } from '../api'
 import PublicNavbar from '../components/PublicNavbar'
+import { useLanguage } from '../context/useLanguage'
+import { UI_STRINGS } from '../i18n'
 
 const GITHUB_URL = 'https://github.com/Fusion831/IndiaAIOpen-Daksh'
 const FORK_URL = 'https://github.com/Fusion831/IndiaAIOpen-Daksh/fork'
@@ -22,34 +24,47 @@ const VERCEL_FRONTEND_DEPLOY_URL =
 
 type SetupTab = 'docker' | 'local' | 'cloud'
 
-interface LiveCheck {
-  label: string
-  ok: boolean | null
-  detail: string
+interface RawChecks {
+  dbOk: boolean | null
+  env: string
+  ticketsTotal: number | null
+  profilesCount: number | null
+  presetsOk: boolean | null
+  pincodesCount: number | null
+  quotaUsed: number | null
+  quotaLimit: number | null
 }
 
-const ENV_VARS = [
-  ['DATABASE_URL', 'PostgreSQL connection string (Neon pooled or local)'],
-  ['DATABASE_URL_UNPOOLED', 'Optional unpooled URL for Alembic migrations'],
-  ['TMS_BASE_URL', 'Transport API sandbox base URL'],
-  ['TMS_API_KEY', 'Tenant API key from POST /v1/sandbox/tenants'],
-  ['GEMINI_API_KEY', 'Google GenAI API key'],
-  ['GEMINI_MODEL', 'Gemini model identifier'],
-  ['ENABLE_EVAL_HOOKS', 'Set true to expose /api/eval/* grading endpoints'],
-  ['CORS_ORIGINS', 'Allowed frontend origin(s)'],
-  ['VITE_API_BASE_URL', 'Backend base URL baked into frontend at build time'],
+const ENV_KEYS = [
+  'DATABASE_URL',
+  'DATABASE_URL_UNPOOLED',
+  'TMS_BASE_URL',
+  'TMS_API_KEY',
+  'GEMINI_API_KEY',
+  'GEMINI_MODEL',
+  'ENABLE_EVAL_HOOKS',
+  'CORS_ORIGINS',
+  'VITE_API_BASE_URL',
 ] as const
 
 export default function SetupPage() {
+  const { language } = useLanguage()
+  const strings = UI_STRINGS[language]
+  const t = strings.setup
+  const common = strings.common
+
   const [setupTab, setSetupTab] = useState<SetupTab>('docker')
   const [copiedId, setCopiedId] = useState<string | null>(null)
-  const [checks, setChecks] = useState<LiveCheck[]>([
-    { label: 'Database', ok: null, detail: 'Checking...' },
-    { label: 'Ticket Archive', ok: null, detail: 'Checking...' },
-    { label: 'Test Profiles', ok: null, detail: 'Checking...' },
-    { label: 'Pincodes', ok: null, detail: 'Checking...' },
-    { label: 'Daily Quota', ok: null, detail: 'Checking...' },
-  ])
+  const [rawChecks, setRawChecks] = useState<RawChecks>({
+    dbOk: null,
+    env: '',
+    ticketsTotal: null,
+    profilesCount: null,
+    presetsOk: null,
+    pincodesCount: null,
+    quotaUsed: null,
+    quotaLimit: null,
+  })
 
   const [evalAwb, setEvalAwb] = useState('')
   const [evalKey, setEvalKey] = useState('')
@@ -68,36 +83,63 @@ export default function SetupPage() {
       fetchPincodeCatalog().catch(() => null),
       fetchLlmQuota().catch(() => null),
     ]).then(([health, rt, profs, pins, quota]) => {
-      setChecks([
-        {
-          label: 'Database',
-          ok: health?.services.database === 'ok',
-          detail:
-            health?.services.database === 'ok' ? `Online (${health.environment})` : 'Unreachable',
-        },
-        {
-          label: 'Ticket Archive',
-          ok: (rt?.summary.total ?? 0) >= 300,
-          detail: rt ? `${rt.summary.total} tickets` : 'Unavailable',
-        },
-        {
-          label: 'Test Profiles',
-          ok: (profs?.filter((p) => p.is_preset).length ?? 0) >= 5,
-          detail: profs ? `${profs.length} profiles` : 'Unavailable',
-        },
-        {
-          label: 'Pincodes',
-          ok: (pins?.serviceable.length ?? 0) > 0,
-          detail: pins ? `${pins.serviceable.length} serviceable` : 'Unavailable',
-        },
-        {
-          label: 'Daily Quota',
-          ok: quota !== null,
-          detail: quota ? `${quota.daily_used}/${quota.daily_limit} used` : 'Unavailable',
-        },
-      ])
+      setRawChecks({
+        dbOk: health ? health.services.database === 'ok' : false,
+        env: health?.environment ?? '',
+        ticketsTotal: rt ? rt.summary.total : null,
+        profilesCount: profs ? profs.length : null,
+        presetsOk: profs ? profs.filter((p) => p.is_preset).length >= 5 : false,
+        pincodesCount: pins ? pins.serviceable.length : null,
+        quotaUsed: quota ? quota.daily_used : null,
+        quotaLimit: quota ? quota.daily_limit : null,
+      })
     })
   }, [])
+
+  const checks = [
+    {
+      label: t.liveChecks.database,
+      ok: rawChecks.dbOk,
+      detail:
+        rawChecks.dbOk === null
+          ? common.checking
+          : rawChecks.dbOk
+            ? t.liveChecks.online(rawChecks.env)
+            : t.liveChecks.unreachable,
+    },
+    {
+      label: t.liveChecks.ticketArchive,
+      ok: rawChecks.ticketsTotal === null ? null : rawChecks.ticketsTotal >= 300,
+      detail:
+        rawChecks.ticketsTotal === null
+          ? common.checking
+          : t.liveChecks.ticketsCount(rawChecks.ticketsTotal),
+    },
+    {
+      label: t.liveChecks.testProfiles,
+      ok: rawChecks.presetsOk,
+      detail:
+        rawChecks.profilesCount === null
+          ? common.checking
+          : t.liveChecks.profilesCount(rawChecks.profilesCount),
+    },
+    {
+      label: t.liveChecks.pincodes,
+      ok: rawChecks.pincodesCount === null ? null : rawChecks.pincodesCount > 0,
+      detail:
+        rawChecks.pincodesCount === null
+          ? common.checking
+          : t.liveChecks.serviceableCount(rawChecks.pincodesCount),
+    },
+    {
+      label: t.liveChecks.dailyQuota,
+      ok: rawChecks.quotaUsed === null ? null : true,
+      detail:
+        rawChecks.quotaUsed === null || rawChecks.quotaLimit === null
+          ? common.checking
+          : t.liveChecks.usedCount(rawChecks.quotaUsed, rawChecks.quotaLimit),
+    },
+  ]
 
   const copyCode = (id: string, text: string) => {
     void navigator.clipboard?.writeText(text)
@@ -122,7 +164,7 @@ export default function SetupPage() {
       setEvalOutput({
         status: 'ERROR',
         ms: Math.round(performance.now() - t0),
-        body: err instanceof Error ? err.message : 'Request failed',
+        body: err instanceof Error ? err.message : t.requestFailed,
       })
     } finally {
       setEvalBusy(false)
@@ -145,7 +187,7 @@ export default function SetupPage() {
       setEvalOutput({
         status: 'ERROR',
         ms: Math.round(performance.now() - t0),
-        body: err instanceof Error ? err.message : 'Request failed',
+        body: err instanceof Error ? err.message : t.requestFailed,
       })
     } finally {
       setEvalBusy(false)
@@ -153,8 +195,8 @@ export default function SetupPage() {
   }
 
   const cloneCmd = `git clone https://github.com/<your-username>/IndiaAIOpen-Daksh.git\ncd IndiaAIOpen-Daksh\ncp .env.example .env`
-  const dockerDbCmd = `# 1. Start PostgreSQL 16 via docker-compose.yml\ndocker compose up -d\n\n# 2. Build & run the backend image (auto-runs alembic upgrade head)\ndocker build -t dellivery-backend ./backend\ndocker run --env-file .env -p 8000:8000 dellivery-backend\n\n# 3. Build & run the frontend Nginx image\ndocker build --build-arg VITE_API_BASE_URL=http://localhost:8000 -t dellivery-frontend ./frontend\ndocker run -p 5173:80 dellivery-frontend`
-  const localNoDockerCmd = `# 1. Install backend dependencies & run migrations (needs Python 3.12+ and uv)\ncd backend\nuv sync\nuv run alembic upgrade head\nuv run fastapi dev app/main.py\n\n# 2. In a second terminal, start the frontend (needs Node 20+)\ncd frontend\nnpm install\nnpm run dev`
+  const dockerDbCmd = `docker compose up -d\n\ndocker build -t dellivery-backend ./backend\ndocker run --env-file .env -p 8000:8000 dellivery-backend\n\ndocker build --build-arg VITE_API_BASE_URL=http://localhost:8000 \\\n  -t dellivery-frontend ./frontend\ndocker run -p 5173:80 dellivery-frontend`
+  const localNoDockerCmd = `cd backend\nuv sync\nuv run alembic upgrade head\nuv run fastapi dev app/main.py\n\ncd frontend\nnpm install\nnpm run dev`
   const seedCmd = `cd backend\nuv run python ../scripts/seed_eval_tickets.py`
 
   return (
@@ -165,33 +207,30 @@ export default function SetupPage() {
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <p className="font-mono-code text-[11px] font-semibold tracking-[0.08em] text-[#1D4ED8] uppercase">
-              Developer Documentation
+              {t.eyebrow}
             </p>
             <h1 className="font-display mt-1 text-[28px] font-bold tracking-[-0.025em] text-[#111113]">
-              Fork, Run Locally, or Deploy
+              {t.title}
             </h1>
-            <p className="mt-1 max-w-2xl text-[14px] text-[#52525B]">
-              Choose between running with Docker, running directly with Python and Node, or
-              deploying to the cloud with Neon and Vercel.
-            </p>
+            <p className="mt-1 max-w-2xl text-[14px] text-[#52525B]">{t.subtitle}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <a
               href={FORK_URL}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex h-9 items-center gap-1.5 rounded-md bg-[#1D4ED8] px-3.5 text-[12px] font-semibold text-white transition hover:bg-[#1E40AF]"
+              className="inline-flex h-9 items-center gap-1.5 rounded-md bg-[#1D4ED8] px-3.5 text-[12px] font-semibold whitespace-nowrap text-white transition hover:bg-[#1E40AF]"
             >
               <GitBranch className="h-3.5 w-3.5" />
-              Fork Repository
+              {t.forkRepo}
             </a>
             <a
               href={GITHUB_URL}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-[#E5E5E0] bg-white px-3.5 text-[12px] font-medium text-[#111113] transition hover:bg-[#F2F2EE]"
+              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-[#E5E5E0] bg-white px-3.5 text-[12px] font-medium whitespace-nowrap text-[#111113] transition hover:bg-[#F2F2EE]"
             >
-              View on GitHub
+              {t.viewGithub}
               <ExternalLink className="h-3 w-3 text-[#71717A]" />
             </a>
           </div>
@@ -222,43 +261,42 @@ export default function SetupPage() {
             <section className="rounded-lg border border-[#E5E5E0] bg-white p-5">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="font-display text-[16px] font-bold text-[#111113]">
-                  1. Fork & Prerequisites
+                  {t.step1Title}
                 </h2>
                 <button
                   type="button"
                   onClick={() => copyCode('clone', cloneCmd)}
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[#E5E5E0] bg-[#F7F7F5] px-2 py-1 text-[11px] font-medium text-[#111113]"
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[#E5E5E0] bg-[#F7F7F5] px-2 py-1 text-[11px] font-medium whitespace-nowrap text-[#111113]"
                 >
                   <Copy className="h-3 w-3" />
-                  {copiedId === 'clone' ? 'Copied' : 'Copy'}
+                  {copiedId === 'clone' ? common.copied : common.copy}
                 </button>
               </div>
               <p className="mt-1.5 text-[13px] text-[#52525B]">
-                Start by forking{' '}
+                {t.step1Prefix}{' '}
                 <code className="font-mono-code rounded bg-[#F2F2EE] px-1.5 py-0.5 text-[11px] text-[#111113]">
                   Fusion831/IndiaAIOpen-Daksh
                 </code>{' '}
-                on GitHub, cloning your fork, and copying{' '}
+                {t.step1Middle}{' '}
                 <code className="font-mono-code rounded bg-[#F2F2EE] px-1.5 py-0.5 text-[11px] text-[#111113]">
                   .env.example
                 </code>{' '}
-                to{' '}
+                {t.step1To}{' '}
                 <code className="font-mono-code rounded bg-[#F2F2EE] px-1.5 py-0.5 text-[11px] text-[#111113]">
                   .env
                 </code>
-                .
+                {t.step1End}
               </p>
               <pre className="font-mono-code mt-3 overflow-x-auto rounded-md border border-[#E5E5E0] bg-[#F7F7F5] p-3 text-[12px] text-[#111113]">
                 {cloneCmd}
               </pre>
               <div className="mt-3 grid gap-2 text-[12px] text-[#52525B] sm:grid-cols-2">
                 <div className="rounded-md border border-[#E5E5E0] bg-[#F7F7F5] px-3 py-2">
-                  <strong className="text-[#111113]">With Docker:</strong> Git + Docker Desktop
+                  <strong className="text-[#111113]">{t.withDockerLabel}:</strong> {t.withDockerReq}
                 </div>
                 <div className="rounded-md border border-[#E5E5E0] bg-[#F7F7F5] px-3 py-2">
-                  <strong className="text-[#111113]">Without Docker:</strong> Python 3.12,{' '}
-                  <code className="font-mono-code text-[11px] text-[#111113]">uv</code>, Node 20+,
-                  Postgres
+                  <strong className="text-[#111113]">{t.withoutDockerLabel}:</strong>{' '}
+                  {t.withoutDockerReq}
                 </div>
               </div>
             </section>
@@ -266,18 +304,18 @@ export default function SetupPage() {
             <section className="rounded-lg border border-[#E5E5E0] bg-white p-5">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                 <h2 className="font-display text-[16px] font-bold text-[#111113]">
-                  2. Choose Your Setup Method
+                  {t.step2Title}
                 </h2>
                 <div
                   role="tablist"
-                  aria-label="Setup method"
+                  aria-label={t.setupMethodAria}
                   className="inline-flex rounded-md border border-[#E5E5E0] bg-[#F2F2EE] p-0.5 text-[12px]"
                 >
                   {(
                     [
-                      ['docker', 'With Docker'],
-                      ['local', 'Without Docker'],
-                      ['cloud', 'Cloud Deploy'],
+                      ['docker', t.tabDocker],
+                      ['local', t.tabLocal],
+                      ['cloud', t.tabCloud],
                     ] as const
                   ).map(([id, label]) => (
                     <button
@@ -286,7 +324,7 @@ export default function SetupPage() {
                       role="tab"
                       aria-selected={setupTab === id}
                       onClick={() => setSetupTab(id)}
-                      className={`cursor-pointer rounded-[4px] px-2.5 py-1 font-medium transition ${
+                      className={`cursor-pointer rounded-[4px] px-2.5 py-1 font-medium whitespace-nowrap transition ${
                         setupTab === id
                           ? 'bg-white text-[#111113] shadow-2xs ring-1 ring-[#E5E5E0]'
                           : 'text-[#52525B] hover:text-[#111113]'
@@ -300,35 +338,25 @@ export default function SetupPage() {
 
               {setupTab === 'docker' && (
                 <div className="space-y-3 text-[13px] text-[#52525B]">
-                  <p>
-                    The repository ships three container definitions so you never have to install
-                    Postgres or Python globally:
-                  </p>
+                  <p>{t.dockerIntro}</p>
                   <ul className="space-y-1.5 text-[12px]">
                     <li>
                       <code className="font-mono-code rounded bg-[#F2F2EE] px-1.5 py-0.5 text-[#111113]">
                         docker-compose.yml
                       </code>{' '}
-                      — Starts PostgreSQL 16 with healthchecks and a persisted volume on port{' '}
-                      <code className="font-mono-code text-[#111113]">5432</code>.
+                      — {t.dockerComposeDesc}
                     </li>
                     <li>
                       <code className="font-mono-code rounded bg-[#F2F2EE] px-1.5 py-0.5 text-[#111113]">
                         backend/Dockerfile
                       </code>{' '}
-                      — Installs locked dependencies with{' '}
-                      <code className="font-mono-code text-[#111113]">uv</code>, runs{' '}
-                      <code className="font-mono-code text-[#111113]">alembic upgrade head</code> on
-                      startup, and serves FastAPI on port{' '}
-                      <code className="font-mono-code text-[#111113]">8000</code>.
+                      — {t.dockerBackendDesc}
                     </li>
                     <li>
                       <code className="font-mono-code rounded bg-[#F2F2EE] px-1.5 py-0.5 text-[#111113]">
                         frontend/Dockerfile
                       </code>{' '}
-                      — Builds the Vite bundle with{' '}
-                      <code className="font-mono-code text-[#111113]">VITE_API_BASE_URL</code> and
-                      serves the SPA via Nginx.
+                      — {t.dockerFrontendDesc}
                     </li>
                   </ul>
                   <div className="relative">
@@ -338,7 +366,7 @@ export default function SetupPage() {
                       className="absolute top-2.5 right-2.5 inline-flex cursor-pointer items-center gap-1 rounded-md border border-[#E5E5E0] bg-white px-2 py-1 text-[11px] font-medium text-[#111113]"
                     >
                       <Copy className="h-3 w-3" />
-                      {copiedId === 'docker' ? 'Copied' : 'Copy'}
+                      {copiedId === 'docker' ? common.copied : common.copy}
                     </button>
                     <pre className="font-mono-code overflow-x-auto rounded-md border border-[#E5E5E0] bg-[#F7F7F5] p-3 text-[11.5px] text-[#111113]">
                       {dockerDbCmd}
@@ -349,18 +377,7 @@ export default function SetupPage() {
 
               {setupTab === 'local' && (
                 <div className="space-y-3 text-[13px] text-[#52525B]">
-                  <p>
-                    Run directly on your machine using Python{' '}
-                    <code className="font-mono-code rounded bg-[#F2F2EE] px-1.5 py-0.5 text-[11px] text-[#111113]">
-                      uv
-                    </code>{' '}
-                    and Node. Point{' '}
-                    <code className="font-mono-code rounded bg-[#F2F2EE] px-1.5 py-0.5 text-[11px] text-[#111113]">
-                      DATABASE_URL
-                    </code>{' '}
-                    at either a local Postgres 16 database or a free Neon database (skipping Docker
-                    entirely).
-                  </p>
+                  <p>{t.localIntro}</p>
                   <div className="relative">
                     <button
                       type="button"
@@ -368,15 +385,13 @@ export default function SetupPage() {
                       className="absolute top-2.5 right-2.5 inline-flex cursor-pointer items-center gap-1 rounded-md border border-[#E5E5E0] bg-white px-2 py-1 text-[11px] font-medium text-[#111113]"
                     >
                       <Copy className="h-3 w-3" />
-                      {copiedId === 'local' ? 'Copied' : 'Copy'}
+                      {copiedId === 'local' ? common.copied : common.copy}
                     </button>
                     <pre className="font-mono-code overflow-x-auto rounded-md border border-[#E5E5E0] bg-[#F7F7F5] p-3 text-[11.5px] text-[#111113]">
                       {localNoDockerCmd}
                     </pre>
                   </div>
-                  <p className="text-[12px]">
-                    Optional: seed the 300 resolved conversation archive from your local trace file:
-                  </p>
+                  <p className="text-[12px]">{t.localSeedNote}</p>
                   <pre className="font-mono-code overflow-x-auto rounded-md border border-[#E5E5E0] bg-[#F7F7F5] p-3 text-[11.5px] text-[#111113]">
                     {seedCmd}
                   </pre>
@@ -385,57 +400,37 @@ export default function SetupPage() {
 
               {setupTab === 'cloud' && (
                 <div className="space-y-3 text-[13px] text-[#52525B]">
-                  <p>
-                    Production hosting uses Neon Serverless Postgres plus two Vercel projects (
-                    <code className="font-mono-code rounded bg-[#F2F2EE] px-1.5 py-0.5 text-[11px] text-[#111113]">
-                      backend
-                    </code>{' '}
-                    and{' '}
-                    <code className="font-mono-code rounded bg-[#F2F2EE] px-1.5 py-0.5 text-[11px] text-[#111113]">
-                      frontend
-                    </code>{' '}
-                    root directories).
-                  </p>
+                  <p>{t.cloudIntro}</p>
                   <div className="grid gap-2.5 sm:grid-cols-3">
                     <a
                       href={NEON_CONSOLE_URL}
                       target="_blank"
                       rel="noreferrer"
-                      className="flex items-center justify-between rounded-md border border-[#E5E5E0] bg-[#F7F7F5] px-3 py-2.5 text-[12px] font-semibold text-[#111113] transition hover:border-[#1D4ED8] hover:text-[#1D4ED8]"
+                      className="flex items-center justify-between gap-2 rounded-md border border-[#E5E5E0] bg-[#F7F7F5] px-3 py-2.5 text-[12px] font-semibold text-[#111113] transition hover:border-[#1D4ED8] hover:text-[#1D4ED8]"
                     >
-                      1. Create Neon DB
-                      <ExternalLink className="h-3.5 w-3.5" />
+                      <span>{t.cloudStep1}</span>
+                      <ExternalLink className="h-3.5 w-3.5 shrink-0" />
                     </a>
                     <a
                       href={VERCEL_BACKEND_DEPLOY_URL}
                       target="_blank"
                       rel="noreferrer"
-                      className="flex items-center justify-between rounded-md border border-[#E5E5E0] bg-[#F7F7F5] px-3 py-2.5 text-[12px] font-semibold text-[#111113] transition hover:border-[#1D4ED8] hover:text-[#1D4ED8]"
+                      className="flex items-center justify-between gap-2 rounded-md border border-[#E5E5E0] bg-[#F7F7F5] px-3 py-2.5 text-[12px] font-semibold text-[#111113] transition hover:border-[#1D4ED8] hover:text-[#1D4ED8]"
                     >
-                      2. Vercel Backend
-                      <ExternalLink className="h-3.5 w-3.5" />
+                      <span>{t.cloudStep2}</span>
+                      <ExternalLink className="h-3.5 w-3.5 shrink-0" />
                     </a>
                     <a
                       href={VERCEL_FRONTEND_DEPLOY_URL}
                       target="_blank"
                       rel="noreferrer"
-                      className="flex items-center justify-between rounded-md border border-[#E5E5E0] bg-[#F7F7F5] px-3 py-2.5 text-[12px] font-semibold text-[#111113] transition hover:border-[#1D4ED8] hover:text-[#1D4ED8]"
+                      className="flex items-center justify-between gap-2 rounded-md border border-[#E5E5E0] bg-[#F7F7F5] px-3 py-2.5 text-[12px] font-semibold text-[#111113] transition hover:border-[#1D4ED8] hover:text-[#1D4ED8]"
                     >
-                      3. Vercel Frontend
-                      <ExternalLink className="h-3.5 w-3.5" />
+                      <span>{t.cloudStep3}</span>
+                      <ExternalLink className="h-3.5 w-3.5 shrink-0" />
                     </a>
                   </div>
-                  <p className="text-[12px]">
-                    After provisioning Neon, copy the pooled URL (with{' '}
-                    <code className="font-mono-code rounded bg-[#F2F2EE] px-1.5 py-0.5 text-[11px] text-[#111113]">
-                      -pooler
-                    </code>
-                    ) into{' '}
-                    <code className="font-mono-code text-[11px] text-[#111113]">DATABASE_URL</code>{' '}
-                    on Vercel, deploy both projects, and set{' '}
-                    <code className="font-mono-code text-[11px] text-[#111113]">CORS_ORIGINS</code>{' '}
-                    on the backend to your deployed frontend origin.
-                  </p>
+                  <p className="text-[12px]">{t.cloudNote}</p>
                 </div>
               )}
             </section>
@@ -443,14 +438,14 @@ export default function SetupPage() {
             <section className="overflow-hidden rounded-lg border border-[#E5E5E0] bg-white">
               <div className="border-b border-[#E5E5E0] bg-[#F7F7F5] px-5 py-3">
                 <h2 className="font-display text-[14px] font-semibold text-[#111113]">
-                  3. Required Environment Variables
+                  {t.step3Title}
                 </h2>
               </div>
               <div className="divide-y divide-[#E5E5E0] text-[12px]">
-                {ENV_VARS.map(([key, desc]) => (
+                {ENV_KEYS.map((key) => (
                   <div key={key} className="flex items-center justify-between gap-4 px-5 py-2.5">
                     <code className="font-mono-code font-medium text-[#111113]">{key}</code>
-                    <span className="text-right text-[11px] text-[#52525B]">{desc}</span>
+                    <span className="text-right text-[11px] text-[#52525B]">{t.envVars[key]}</span>
                   </div>
                 ))}
               </div>
@@ -461,12 +456,12 @@ export default function SetupPage() {
             <div className="space-y-4 rounded-lg border border-[#E5E5E0] bg-white p-5">
               <div>
                 <h2 className="font-display text-[15px] font-bold text-[#111113]">
-                  Eval Hook Playground
+                  {t.playgroundTitle}
                 </h2>
                 <p className="mt-0.5 text-[12px] text-[#52525B]">
-                  Test the automated grading endpoints against{' '}
+                  {t.playgroundSubtitle}{' '}
                   <code className="font-mono-code rounded bg-[#F2F2EE] px-1 py-0.5 text-[10px] text-[#111113]">
-                    {API_BASE_URL || 'configured API'}
+                    {API_BASE_URL || t.configuredApi}
                   </code>
                 </p>
               </div>
@@ -477,7 +472,7 @@ export default function SetupPage() {
                     htmlFor="eval-awb-input"
                     className="mb-1 block text-[11px] font-medium text-[#52525B]"
                   >
-                    Shipment AWB
+                    {t.awbLabel}
                   </label>
                   <input
                     id="eval-awb-input"
@@ -494,7 +489,7 @@ export default function SetupPage() {
                     htmlFor="eval-key-input"
                     className="mb-1 block text-[11px] font-medium text-[#52525B]"
                   >
-                    TMS API Key (used for this request only)
+                    {t.tmsKeyLabel}
                   </label>
                   <input
                     id="eval-key-input"
@@ -513,7 +508,7 @@ export default function SetupPage() {
                   className="flex h-8 w-full cursor-pointer items-center justify-center gap-1.5 rounded-md bg-[#1D4ED8] text-[12px] font-semibold text-white hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:bg-[#E4E4E7] disabled:text-[#71717A]"
                 >
                   <Play className="h-3 w-3" />
-                  Start Eval Conversation
+                  {t.startEvalBtn}
                 </button>
               </form>
 
@@ -526,7 +521,7 @@ export default function SetupPage() {
                     htmlFor="eval-conv-input"
                     className="mb-1 block text-[11px] font-medium text-[#52525B]"
                   >
-                    Conversation ID
+                    {t.convIdLabel}
                   </label>
                   <input
                     id="eval-conv-input"
@@ -534,7 +529,7 @@ export default function SetupPage() {
                     type="text"
                     value={evalConvId}
                     onChange={(e) => setEvalConvId(e.target.value)}
-                    placeholder="Auto-filled after starting above"
+                    placeholder={t.convIdPlaceholder}
                     className="font-mono-code h-8 w-full rounded-md border border-[#E5E5E0] bg-white px-2.5 text-[12px] focus:border-[#1D4ED8] focus:outline-none"
                   />
                 </div>
@@ -543,7 +538,7 @@ export default function SetupPage() {
                     htmlFor="eval-msg-input"
                     className="mb-1 block text-[11px] font-medium text-[#52525B]"
                   >
-                    Customer message
+                    {t.customerMsgLabel}
                   </label>
                   <input
                     id="eval-msg-input"
@@ -560,7 +555,7 @@ export default function SetupPage() {
                   className="flex h-8 w-full cursor-pointer items-center justify-center gap-1.5 rounded-md border border-[#E5E5E0] bg-white text-[12px] font-medium text-[#111113] hover:bg-[#F7F7F5] disabled:cursor-not-allowed disabled:bg-[#F4F4F5] disabled:text-[#A1A1AA]"
                 >
                   <Play className="h-3 w-3" />
-                  Send Eval Turn
+                  {t.sendEvalBtn}
                 </button>
               </form>
 

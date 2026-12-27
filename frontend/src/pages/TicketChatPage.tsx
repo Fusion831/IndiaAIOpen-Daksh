@@ -14,6 +14,8 @@ import {
 import { fetchResolvedTicketDetail } from '../api'
 import BrandAvatar from '../components/BrandAvatar'
 import StatusPill from '../components/StatusPill'
+import { useLanguage } from '../context/useLanguage'
+import { UI_STRINGS } from '../i18n'
 import {
   buildTranscriptItems,
   getLanguageLabel,
@@ -25,6 +27,11 @@ import type { ResolvedTicketDetail } from '../types'
 export default function TicketChatPage() {
   const { ticketId } = useParams<{ ticketId: string }>()
   const navigate = useNavigate()
+  const { language } = useLanguage()
+  const strings = UI_STRINGS[language]
+  const t = strings.tickets
+  const common = strings.common
+
   const [ticket, setTicket] = useState<ResolvedTicketDetail | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -37,9 +44,9 @@ export default function TicketChatPage() {
     setTechOpen(false)
     void fetchResolvedTicketDetail(ticketId)
       .then(setTicket)
-      .catch((err) => setError(err instanceof Error ? err.message : 'Ticket not found'))
+      .catch((err) => setError(err instanceof Error ? err.message : t.notFoundTitle))
       .finally(() => setLoading(false))
-  }, [ticketId])
+  }, [ticketId, t.notFoundTitle])
 
   useEffect(() => {
     if (!ticket) return
@@ -71,23 +78,21 @@ export default function TicketChatPage() {
   if (error || !ticket) {
     return (
       <div className="page-enter rounded-lg border border-[#E5E5E0] bg-white p-10 text-center">
-        <p className="font-display text-[16px] font-semibold text-[#111113]">
-          Conversation not found
-        </p>
+        <p className="font-display text-[16px] font-semibold text-[#111113]">{t.notFoundTitle}</p>
         <p className="mt-1 text-[13px] text-[#71717A]">{error}</p>
         <Link
           to="/resolved-tickets"
           className="mt-4 inline-flex items-center gap-1.5 rounded-md bg-[#1D4ED8] px-4 py-2 text-[12px] font-medium text-white"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
-          Back to Resolved Tickets
+          {t.backToTickets}
         </Link>
       </div>
     )
   }
 
-  const transcript = buildTranscriptItems(ticket)
-  const outcomeDisplay = getStatusDisplay(ticket.action)
+  const transcript = buildTranscriptItems(ticket, language)
+  const outcomeDisplay = getStatusDisplay(ticket.action, language)
 
   return (
     <div key={ticket.conversation_id} className="page-enter space-y-4">
@@ -97,7 +102,7 @@ export default function TicketChatPage() {
           className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[#E5E5E0] bg-white px-3 text-[12px] font-medium text-[#111113] hover:bg-[#F7F7F5]"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
-          All Resolved Tickets
+          {t.allResolvedTickets}
         </Link>
 
         <div className="flex items-center gap-1.5">
@@ -107,12 +112,12 @@ export default function TicketChatPage() {
               className="inline-flex h-8 items-center gap-1 rounded-md border border-[#E5E5E0] bg-white px-3 text-[12px] font-medium text-[#111113] hover:bg-[#F7F7F5]"
             >
               <ChevronLeft className="h-3.5 w-3.5" />
-              Previous
+              {common.previous}
             </Link>
           ) : (
             <span className="inline-flex h-8 items-center gap-1 rounded-md border border-[#E5E5E0] bg-[#F7F7F5] px-3 text-[12px] text-[#A1A1AA]">
               <ChevronLeft className="h-3.5 w-3.5" />
-              Previous
+              {common.previous}
             </span>
           )}
           {ticket.next_id ? (
@@ -120,12 +125,12 @@ export default function TicketChatPage() {
               to={`/resolved-tickets/${encodeURIComponent(ticket.next_id)}`}
               className="inline-flex h-8 items-center gap-1 rounded-md border border-[#E5E5E0] bg-white px-3 text-[12px] font-medium text-[#111113] hover:bg-[#F7F7F5]"
             >
-              Next
+              {common.next}
               <ChevronRight className="h-3.5 w-3.5" />
             </Link>
           ) : (
             <span className="inline-flex h-8 items-center gap-1 rounded-md border border-[#E5E5E0] bg-[#F7F7F5] px-3 text-[12px] text-[#A1A1AA]">
-              Next
+              {common.next}
               <ChevronRight className="h-3.5 w-3.5" />
             </span>
           )}
@@ -139,11 +144,13 @@ export default function TicketChatPage() {
               <BrandAvatar brand={ticket.brand} size="md" />
               <div>
                 <div className="flex items-center gap-1">
-                  <p className="font-display text-[14px] font-semibold">{ticket.brand} Support</p>
+                  <p className="font-display text-[14px] font-semibold">
+                    {ticket.brand} {t.supportSuffix}
+                  </p>
                   <BadgeCheck className="h-3.5 w-3.5 text-[#86EFAC]" />
                 </div>
                 <p className="font-mono-code text-[11px] text-white/80">
-                  {ticket.awb} · {getLanguageLabel(ticket.language)}
+                  {ticket.awb} · {getLanguageLabel(ticket.language, language)}
                 </p>
               </div>
             </div>
@@ -153,7 +160,7 @@ export default function TicketChatPage() {
           <div className="whatsapp-canvas min-h-[460px] flex-1 space-y-3 overflow-y-auto px-5 py-5">
             <div className="flex justify-center">
               <span className="rounded-md bg-[#FFF5C2] px-3 py-1 text-[11px] font-medium text-[#52525B]">
-                Issue reported: {getReasonLabel(ticket.reason_code)}
+                {t.issueReported}: {getReasonLabel(ticket.reason_code, language)}
               </span>
             </div>
 
@@ -182,7 +189,7 @@ export default function TicketChatPage() {
                     }`}
                   >
                     <p className="mb-0.5 text-[10px] font-semibold tracking-[0.04em] text-[#71717A] uppercase">
-                      {isCustomer ? 'Customer' : 'Assistant'}
+                      {isCustomer ? t.customerLabel : t.assistantLabel}
                       {item.tag ? ` · ${item.tag}` : ''}
                     </p>
                     <p className="whitespace-pre-wrap">{item.text}</p>
@@ -196,7 +203,7 @@ export default function TicketChatPage() {
         <aside className="space-y-4 lg:col-span-4">
           <div className="rounded-lg border border-[#E5E5E0] bg-white p-5">
             <p className="font-mono-code text-[10px] font-semibold tracking-[0.08em] text-[#71717A] uppercase">
-              Ticket Summary
+              {t.ticketSummary}
             </p>
             <h3 className="font-mono-code mt-1.5 text-[16px] font-semibold text-[#111113]">
               {ticket.awb}
@@ -209,33 +216,33 @@ export default function TicketChatPage() {
               <div className="flex items-center justify-between py-2.5">
                 <span className="inline-flex items-center gap-1.5 text-[#52525B]">
                   <Package className="h-3.5 w-3.5" />
-                  Brand
+                  {t.brand}
                 </span>
                 <span className="font-medium text-[#111113]">{ticket.brand}</span>
               </div>
               <div className="flex items-center justify-between py-2.5">
-                <span className="text-[#52525B]">Original Issue</span>
-                <span className="font-medium text-[#111113]">
-                  {getReasonLabel(ticket.reason_code)}
+                <span className="text-[#52525B]">{t.originalIssue}</span>
+                <span className="text-right font-medium text-[#111113]">
+                  {getReasonLabel(ticket.reason_code, language)}
                 </span>
               </div>
               <div className="flex items-center justify-between py-2.5">
-                <span className="text-[#52525B]">Outcome</span>
+                <span className="text-[#52525B]">{t.outcome}</span>
                 <StatusPill status={ticket.action} customLabel={outcomeDisplay.label} />
               </div>
               <div className="flex items-center justify-between py-2.5">
                 <span className="inline-flex items-center gap-1.5 text-[#52525B]">
                   <Globe className="h-3.5 w-3.5" />
-                  Language
+                  {t.language}
                 </span>
                 <span className="font-medium text-[#111113]">
-                  {getLanguageLabel(ticket.language)}
+                  {getLanguageLabel(ticket.language, language)}
                 </span>
               </div>
               <div className="flex items-center justify-between py-2.5">
                 <span className="inline-flex items-center gap-1.5 text-[#52525B]">
                   <IndianRupee className="h-3.5 w-3.5" />
-                  Estimated Cost
+                  {t.estimatedCost}
                 </span>
                 <span className="font-mono-code font-semibold text-[#067647]">
                   ₹{ticket.cost_inr.toFixed(4)}
@@ -244,7 +251,7 @@ export default function TicketChatPage() {
               <div className="flex items-center justify-between py-2.5">
                 <span className="inline-flex items-center gap-1.5 text-[#52525B]">
                   <Clock className="h-3.5 w-3.5" />
-                  Total Time
+                  {t.totalTime}
                 </span>
                 <span className="font-mono-code font-medium text-[#111113]">
                   {ticket.latency_sec.toFixed(2)}s
@@ -259,31 +266,33 @@ export default function TicketChatPage() {
               onClick={() => setTechOpen((open) => !open)}
               className="flex w-full cursor-pointer items-center justify-between px-4 py-3 text-[12px] font-medium text-[#52525B] hover:text-[#111113]"
             >
-              <span>Technical details</span>
+              <span>{t.technicalDetails}</span>
               <ChevronDown
                 className={`h-4 w-4 transition-transform ${techOpen ? 'rotate-180' : ''}`}
               />
             </button>
             {techOpen && (
               <div className="fade-in space-y-3 border-t border-[#E5E5E0] bg-[#F7F7F5] p-4 text-[11px] text-[#52525B]">
-                <div className="flex justify-between">
-                  <span>Record ID</span>
-                  <span className="font-mono-code text-[#111113]">{ticket.conversation_id}</span>
+                <div className="flex justify-between gap-2">
+                  <span>{t.recordId}</span>
+                  <span className="font-mono-code text-right break-all text-[#111113]">
+                    {ticket.conversation_id}
+                  </span>
                 </div>
                 <div className="flex justify-between">
-                  <span>Tokens (in / out)</span>
+                  <span>{t.tokensInOut}</span>
                   <span className="font-mono-code text-[#111113]">
                     {ticket.input_tokens} / {ticket.output_tokens}
                   </span>
                 </div>
                 <div>
-                  <p className="mb-1 text-[#71717A]">Write-back payloads</p>
+                  <p className="mb-1 text-[#71717A]">{t.writeBackPayloads}</p>
                   <pre className="font-mono-code max-h-40 overflow-auto rounded-md border border-[#E5E5E0] bg-white p-2 text-[10px] text-[#111113]">
                     {JSON.stringify(ticket.writes, null, 2)}
                   </pre>
                 </div>
                 <div>
-                  <p className="mb-1 text-[#71717A]">Expected outcome</p>
+                  <p className="mb-1 text-[#71717A]">{t.expectedOutcome}</p>
                   <pre className="font-mono-code max-h-40 overflow-auto rounded-md border border-[#E5E5E0] bg-white p-2 text-[10px] text-[#111113]">
                     {JSON.stringify(ticket.gold, null, 2)}
                   </pre>

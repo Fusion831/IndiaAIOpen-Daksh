@@ -1,9 +1,16 @@
 import { useEffect, useState } from 'react'
 import { fetchBrands } from '../api'
 import BrandConfigPanel from '../BrandConfigPanel'
+import { useLanguage } from '../context/useLanguage'
+import { UI_STRINGS } from '../i18n'
 import type { BrandPolicy } from '../types'
 
 export default function BrandRulesPage() {
+  const { language } = useLanguage()
+  const strings = UI_STRINGS[language]
+  const t = strings.brands
+  const common = strings.common
+
   const [brands, setBrands] = useState<BrandPolicy[]>([])
   const [banner, setBanner] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
 
@@ -13,10 +20,10 @@ export default function BrandRulesPage() {
       .catch((err) =>
         setBanner({
           kind: 'err',
-          text: err instanceof Error ? err.message : 'Failed to load brand policies',
+          text: err instanceof Error ? err.message : t.loadError,
         }),
       )
-  }, [])
+  }, [t.loadError])
 
   return (
     <div className="page-enter space-y-4">
@@ -34,7 +41,7 @@ export default function BrandRulesPage() {
             onClick={() => setBanner(null)}
             className="cursor-pointer font-medium opacity-75 hover:opacity-100"
           >
-            Dismiss
+            {common.dismiss}
           </button>
         </div>
       )}
@@ -51,7 +58,7 @@ export default function BrandRulesPage() {
         onError={(err) =>
           setBanner({
             kind: 'err',
-            text: err instanceof Error ? err.message : 'Failed to save brand policy',
+            text: err instanceof Error ? err.message : t.saveError,
           })
         }
         onSaved={(text) => setBanner({ kind: 'ok', text })}

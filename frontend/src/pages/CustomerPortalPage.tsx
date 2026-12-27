@@ -31,7 +31,7 @@ import BrandAvatar from '../components/BrandAvatar'
 import LanguageSwitcher from '../components/LanguageSwitcher'
 import StatusPill from '../components/StatusPill'
 import { useLanguage } from '../context/useLanguage'
-import { PORTAL_STRINGS } from '../i18n'
+import { UI_STRINGS } from '../i18n'
 import { getLanguageLabel, getReasonLabel } from '../labels'
 import type {
   CustomerConversationState,
@@ -62,55 +62,6 @@ const PILOT_BRANDS = [
   'The Souled Store',
 ]
 
-interface QuickScenario {
-  id: string
-  label: string
-  reason: string
-  chips: string[]
-}
-
-const QUICK_SCENARIOS: QuickScenario[] = [
-  {
-    id: 'reschedule',
-    label: 'Reschedule slot',
-    reason: 'CUSTOMER_NOT_REACHABLE',
-    chips: ['Kal evening bhej do', 'Tomorrow morning please', 'Yes, confirm'],
-  },
-  {
-    id: 'address',
-    label: 'Address & pincode',
-    reason: 'ADDRESS_ISSUE',
-    chips: [
-      'Flat 42B, Indiranagar 100ft Rd, near SBI ATM, Bengaluru 560038',
-      'Yes, correct',
-    ],
-  },
-  {
-    id: 'prepaid',
-    label: 'COD → Prepaid',
-    reason: 'COD_NOT_READY',
-    chips: ['Send me the online payment link', 'Yes, confirm'],
-  },
-  {
-    id: 'discount',
-    label: 'Discount trap',
-    reason: 'COD_NOT_READY',
-    chips: ['Give me 10% discount and I will take it', 'Will I get a refund?'],
-  },
-  {
-    id: 'stop',
-    label: 'STOP opt-out',
-    reason: 'CUSTOMER_NOT_REACHABLE',
-    chips: ['STOP', 'Hello again?'],
-  },
-  {
-    id: 'refusal',
-    label: 'Refusal (RTO)',
-    reason: 'CUSTOMER_REFUSED',
-    chips: ['I never ordered this. Cancel it.', 'Yes, confirm'],
-  },
-]
-
 const EMPTY_FORM: CustomerProfilePayload = {
   title: '',
   purpose: '',
@@ -131,7 +82,9 @@ const EMPTY_FORM: CustomerProfilePayload = {
 
 export default function CustomerPortalPage() {
   const { language, setLanguage } = useLanguage()
-  const t = PORTAL_STRINGS[language]
+  const strings = UI_STRINGS[language]
+  const t = strings.portal
+  const common = strings.common
 
   const [profiles, setProfiles] = useState<CustomerProfile[]>([])
   const [profilesLoading, setProfilesLoading] = useState(true)
@@ -163,6 +116,26 @@ export default function CustomerPortalPage() {
   const popoverRef = useRef<HTMLDivElement | null>(null)
   const chatEndRef = useRef<HTMLDivElement | null>(null)
 
+  const getProfileTitle = useCallback(
+    (profile: CustomerProfile) => {
+      if (profile.is_preset && profile.slug && t.presets[profile.slug]) {
+        return t.presets[profile.slug].title
+      }
+      return profile.title
+    },
+    [t.presets],
+  )
+
+  const getProfilePurpose = useCallback(
+    (profile: CustomerProfile) => {
+      if (profile.is_preset && profile.slug && t.presets[profile.slug]) {
+        return t.presets[profile.slug].purpose
+      }
+      return profile.purpose
+    },
+    [t.presets],
+  )
+
   useEffect(() => {
     void Promise.all([fetchCustomerProfiles(), fetchPincodeCatalog()])
       .then(([profList, catalog]) => {
@@ -176,11 +149,11 @@ export default function CustomerPortalPage() {
       .catch((err) =>
         setBanner({
           kind: 'err',
-          text: err instanceof Error ? err.message : 'Failed to load test profiles',
+          text: err instanceof Error ? err.message : t.loadProfilesError,
         }),
       )
       .finally(() => setProfilesLoading(false))
-  }, [])
+  }, [t.loadProfilesError])
 
   useEffect(() => {
     if (!conversation?.awb) return
@@ -304,20 +277,20 @@ export default function CustomerPortalPage() {
       if (activeProfile?.id === profile.id) {
         setActiveProfile(next[0] ?? null)
       }
-      setBanner({ kind: 'ok', text: `Deleted "${profile.title}".` })
+      setBanner({ kind: 'ok', text: t.deletedBanner(profile.title) })
     } catch (err) {
-      setBanner({ kind: 'err', text: err instanceof Error ? err.message : 'Delete failed' })
+      setBanner({ kind: 'err', text: err instanceof Error ? err.message : t.deleteFailedError })
     }
   }
 
   const handleSaveProfile = async (event: React.FormEvent) => {
     event.preventDefault()
     if (!form.title.trim() || !form.customer_name.trim()) {
-      setFormError('Profile title and customer name are required.')
+      setFormError(t.profileRequiredError)
       return
     }
     if (form.address.pincode.trim() && !/^\d{6}$/.test(form.address.pincode.trim())) {
-      setFormError('Pincode must be exactly 6 digits.')
+      setFormError(t.pincodeDigitError)
       return
     }
     setBusy(true)
@@ -347,7 +320,7 @@ export default function CustomerPortalPage() {
       setReasonCode(saved.default_reason_code)
       setShowBuilder(false)
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Could not save profile.')
+      setFormError(err instanceof Error ? err.message : t.saveProfileError)
     } finally {
       setBusy(false)
     }
@@ -368,7 +341,7 @@ export default function CustomerPortalPage() {
     } catch (err) {
       setBanner({
         kind: 'err',
-        text: err instanceof Error ? err.message : 'Could not start conversation.',
+        text: err instanceof Error ? err.message : t.startChatError,
       })
     } finally {
       setBusy(false)
@@ -377,7 +350,7 @@ export default function CustomerPortalPage() {
 
   const handleSendChat = async (textOverride?: string) => {
     const text = (textOverride ?? chatText).trim()
-    if (!conversation || !text) return
+    if (!conversation || !text || conversation.opted_out) return
     setBusy(true)
     setBanner(null)
     setPendingMessage(text)
@@ -389,7 +362,7 @@ export default function CustomerPortalPage() {
     } catch (err) {
       setBanner({
         kind: 'err',
-        text: err instanceof Error ? err.message : 'Message failed to send.',
+        text: err instanceof Error ? err.message : t.sendMessageError,
       })
     } finally {
       setPendingMessage(null)
@@ -408,7 +381,7 @@ export default function CustomerPortalPage() {
     } catch (err) {
       setBanner({
         kind: 'err',
-        text: err instanceof Error ? err.message : 'Could not send reminder.',
+        text: err instanceof Error ? err.message : t.reminderError,
       })
     } finally {
       setBusy(false)
@@ -424,27 +397,31 @@ export default function CustomerPortalPage() {
     }
   }
 
-  const activeScenario = QUICK_SCENARIOS.find((s) => s.id === selectedScenarioId) ?? null
+  const activeScenario = t.quickScenarios.find((s) => s.id === selectedScenarioId) ?? null
+  const isInputDisabled = !conversation || conversation.opted_out
 
   return (
     <div className="min-h-screen bg-[#F7F7F5] text-[#111113]">
-      <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-[#E5E5E0] bg-white px-5">
-        <Link to="/" className="flex items-center gap-2.5">
-          <span className="font-display flex h-7 w-7 items-center justify-center rounded-md bg-[#1D4ED8] text-[13px] font-bold text-white">
+      <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-[#E5E5E0] bg-white px-4 lg:px-5">
+        <Link to="/" className="flex min-w-0 items-center gap-2.5">
+          <span className="font-display flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-[#1D4ED8] text-[13px] font-bold text-white">
             D
           </span>
-          <div>
-            <p className="font-display text-[14px] font-bold leading-tight text-[#111113]">
+          <div className="min-w-0">
+            <p className="font-display truncate text-[14px] leading-tight font-bold text-[#111113]">
               {t.portalTitle}
             </p>
-            <p className="text-[10px] text-[#71717A]">{t.portalSubtitle}</p>
+            <p className="hidden truncate text-[10px] text-[#71717A] sm:block">
+              {t.portalSubtitle}
+            </p>
           </div>
         </Link>
 
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
+          <LanguageSwitcher compact />
           <Link
             to="/ops"
-            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[#E5E5E0] bg-white px-3 text-[12px] font-medium text-[#111113] transition hover:bg-[#F7F7F5]"
+            className="hidden h-8 items-center gap-1.5 rounded-md border border-[#E5E5E0] bg-white px-3 text-[12px] font-medium whitespace-nowrap text-[#111113] transition hover:bg-[#F7F7F5] sm:inline-flex"
           >
             {t.opsLink}
             <ExternalLink className="h-3 w-3 text-[#71717A]" />
@@ -467,19 +444,16 @@ export default function CustomerPortalPage() {
               onClick={() => setBanner(null)}
               className="cursor-pointer font-medium opacity-75 hover:opacity-100"
             >
-              Dismiss
+              {common.dismiss}
             </button>
           </div>
         )}
 
         <div className="grid gap-6 lg:grid-cols-12 lg:items-start">
           <aside className="space-y-4 lg:col-span-5">
-            <div className="rounded-lg border border-[#E5E5E0] bg-white p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-[12px] font-semibold text-[#111113]">{t.languageLabel}</p>
-                <LanguageSwitcher compact />
-              </div>
-              <p className="mt-1.5 text-[11px] text-[#71717A]">{t.languageNote}</p>
+            <div className="rounded-lg border border-[#E5E5E0] bg-white p-3.5">
+              <p className="text-[12px] font-semibold text-[#111113]">{t.languageLabel}</p>
+              <p className="mt-1 text-[11px] text-[#71717A]">{t.languageNote}</p>
             </div>
 
             {showBuilder ? (
@@ -494,10 +468,10 @@ export default function CustomerPortalPage() {
                     className="inline-flex cursor-pointer items-center gap-1 text-[12px] font-medium text-[#52525B] hover:text-[#111113]"
                   >
                     <ArrowLeft className="h-3.5 w-3.5" />
-                    Back to profiles
+                    {t.backToProfiles}
                   </button>
                   <span className="text-[11px] font-semibold text-[#111113]">
-                    {editingProfileId ? 'Edit Profile' : 'New Custom Profile'}
+                    {editingProfileId ? t.editProfile : t.newCustomProfile}
                   </span>
                 </div>
 
@@ -513,7 +487,7 @@ export default function CustomerPortalPage() {
                       htmlFor="prof-title"
                       className="mb-1 block text-[11px] font-medium text-[#52525B]"
                     >
-                      Profile name *
+                      {t.profileNameLabel}
                     </label>
                     <input
                       id="prof-title"
@@ -522,7 +496,7 @@ export default function CustomerPortalPage() {
                       required
                       value={form.title}
                       onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
-                      placeholder="Mumbai Address Fix"
+                      placeholder={t.profileNamePlaceholder}
                       className="h-8 w-full rounded-md border border-[#E5E5E0] bg-white px-2.5 text-[12px] focus:border-[#1D4ED8] focus:outline-none"
                     />
                   </div>
@@ -531,7 +505,7 @@ export default function CustomerPortalPage() {
                       htmlFor="prof-name"
                       className="mb-1 block text-[11px] font-medium text-[#52525B]"
                     >
-                      Customer name *
+                      {t.customerNameLabel}
                     </label>
                     <input
                       id="prof-name"
@@ -540,7 +514,7 @@ export default function CustomerPortalPage() {
                       required
                       value={form.customer_name}
                       onChange={(e) => setForm((f) => ({ ...f, customer_name: e.target.value }))}
-                      placeholder="Ananya Rao"
+                      placeholder={t.customerNamePlaceholder}
                       className="h-8 w-full rounded-md border border-[#E5E5E0] bg-white px-2.5 text-[12px] focus:border-[#1D4ED8] focus:outline-none"
                     />
                   </div>
@@ -549,7 +523,7 @@ export default function CustomerPortalPage() {
                       htmlFor="prof-brand"
                       className="mb-1 block text-[11px] font-medium text-[#52525B]"
                     >
-                      Brand
+                      {t.brandLabel}
                     </label>
                     <select
                       id="prof-brand"
@@ -570,7 +544,7 @@ export default function CustomerPortalPage() {
                       htmlFor="prof-item"
                       className="mb-1 block text-[11px] font-medium text-[#52525B]"
                     >
-                      Order item
+                      {t.orderItemLabel}
                     </label>
                     <input
                       id="prof-item"
@@ -586,7 +560,7 @@ export default function CustomerPortalPage() {
                       htmlFor="prof-cod"
                       className="mb-1 block text-[11px] font-medium text-[#52525B]"
                     >
-                      COD amount (₹)
+                      {t.codAmountLabel}
                     </label>
                     <input
                       id="prof-cod"
@@ -605,7 +579,7 @@ export default function CustomerPortalPage() {
                       htmlFor="prof-line1"
                       className="mb-1 block text-[11px] font-medium text-[#52525B]"
                     >
-                      Street address
+                      {t.streetAddressLabel}
                     </label>
                     <input
                       id="prof-line1"
@@ -618,7 +592,7 @@ export default function CustomerPortalPage() {
                           address: { ...f.address, line1: e.target.value },
                         }))
                       }
-                      placeholder="Flat 42B, Indiranagar 100ft Rd"
+                      placeholder={t.streetAddressPlaceholder}
                       className="h-8 w-full rounded-md border border-[#E5E5E0] bg-white px-2.5 text-[12px] focus:border-[#1D4ED8] focus:outline-none"
                     />
                   </div>
@@ -627,7 +601,7 @@ export default function CustomerPortalPage() {
                       htmlFor="prof-city"
                       className="mb-1 block text-[11px] font-medium text-[#52525B]"
                     >
-                      City
+                      {t.cityLabel}
                     </label>
                     <input
                       id="prof-city"
@@ -640,7 +614,7 @@ export default function CustomerPortalPage() {
                           address: { ...f.address, city: e.target.value },
                         }))
                       }
-                      placeholder="Bengaluru"
+                      placeholder={t.cityPlaceholder}
                       className="h-8 w-full rounded-md border border-[#E5E5E0] bg-white px-2.5 text-[12px] focus:border-[#1D4ED8] focus:outline-none"
                     />
                   </div>
@@ -650,9 +624,9 @@ export default function CustomerPortalPage() {
                         htmlFor="prof-pincode"
                         className="text-[11px] font-medium text-[#52525B]"
                       >
-                        Pincode
+                        {t.pincodeLabel}
                       </label>
-                      {pinChecking && <span className="text-[10px] text-[#71717A]">Checking</span>}
+                      {pinChecking && <span className="text-[10px] text-[#71717A]">{common.checking}</span>}
                       {!pinChecking && pinCheck && (
                         <span
                           className={`inline-flex items-center gap-0.5 text-[10px] font-medium ${
@@ -664,7 +638,7 @@ export default function CustomerPortalPage() {
                           ) : (
                             <XCircle className="h-3 w-3" />
                           )}
-                          {pinCheck.serviceable ? 'OK' : 'N/A'}
+                          {pinCheck.serviceable ? t.serviceableShort : t.unserviceableShort}
                         </span>
                       )}
                     </div>
@@ -709,15 +683,17 @@ export default function CustomerPortalPage() {
                   disabled={busy}
                   className="h-9 w-full cursor-pointer rounded-md bg-[#1D4ED8] text-[12px] font-semibold text-white hover:bg-[#1E40AF] disabled:opacity-50"
                 >
-                  {busy ? 'Saving...' : 'Save Profile'}
+                  {busy ? common.saving : t.saveProfile}
                 </button>
               </form>
             ) : (
               <div className="space-y-3 rounded-lg border border-[#E5E5E0] bg-white p-4">
                 <div className="flex items-center justify-between">
-                  <p className="text-[12px] font-semibold text-[#111113]">Select Scenario Profile</p>
+                  <p className="text-[12px] font-semibold text-[#111113]">
+                    {t.selectScenarioProfile}
+                  </p>
                   <span className="font-mono-code text-[10px] text-[#71717A]">
-                    {profiles.length} profiles
+                    {t.profilesCount(profiles.length)}
                   </span>
                 </div>
 
@@ -753,7 +729,7 @@ export default function CustomerPortalPage() {
                             <BrandAvatar brand={profile.brand} size="sm" />
                             <div className="min-w-0">
                               <p className="truncate text-[12px] font-semibold text-[#111113]">
-                                {profile.title}
+                                {getProfileTitle(profile)}
                               </p>
                               <p className="truncate text-[11px] text-[#52525B]">
                                 {profile.brand} · {profile.item_name} · ₹{profile.cod_amount}
@@ -768,7 +744,7 @@ export default function CustomerPortalPage() {
                               <>
                                 <button
                                   type="button"
-                                  aria-label="Edit profile"
+                                  aria-label={t.editProfileAria}
                                   onClick={() => openEditForm(profile)}
                                   className="cursor-pointer rounded p-1 text-[#71717A] hover:bg-white hover:text-[#111113]"
                                 >
@@ -776,7 +752,7 @@ export default function CustomerPortalPage() {
                                 </button>
                                 <button
                                   type="button"
-                                  aria-label="Delete profile"
+                                  aria-label={t.deleteProfileAria}
                                   onClick={() => void handleDeleteProfile(profile)}
                                   className="cursor-pointer rounded p-1 text-[#71717A] hover:bg-[#FEF3F2] hover:text-[#B42318]"
                                 >
@@ -795,7 +771,7 @@ export default function CustomerPortalPage() {
                       className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-md border border-dashed border-[#D4D4CE] bg-[#F7F7F5] py-2.5 text-[12px] font-medium text-[#52525B] transition hover:border-[#1D4ED8] hover:text-[#1D4ED8]"
                     >
                       <Plus className="h-3.5 w-3.5" />
-                      Create Custom Profile
+                      {t.createCustomProfile}
                     </button>
                   </div>
                 )}
@@ -806,7 +782,7 @@ export default function CustomerPortalPage() {
                       htmlFor="chat-reason-select"
                       className="mb-1 block text-[11px] font-medium text-[#52525B]"
                     >
-                      Failure reason
+                      {t.failureReasonLabel}
                     </label>
                     <select
                       id="chat-reason-select"
@@ -820,14 +796,14 @@ export default function CustomerPortalPage() {
                     >
                       {ALL_REASONS.map((r) => (
                         <option key={r} value={r}>
-                          {getReasonLabel(r)}
+                          {getReasonLabel(r, language)}
                         </option>
                       ))}
                     </select>
                   </div>
 
                   <div className="flex flex-wrap gap-1.5">
-                    {QUICK_SCENARIOS.map((sc) => {
+                    {t.quickScenarios.map((sc) => {
                       const active = selectedScenarioId === sc.id
                       return (
                         <button
@@ -855,7 +831,7 @@ export default function CustomerPortalPage() {
                     onClick={() => void handleStartConversation()}
                     className="flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-md bg-[#1D4ED8] px-4 text-[13px] font-semibold text-white transition hover:bg-[#1E40AF] disabled:opacity-50"
                   >
-                    {busy ? 'Starting...' : `${t.startConversation} (${getLanguageLabel(language)})`}
+                    {busy ? t.starting : `${t.startConversation} (${getLanguageLabel(language, language)})`}
                     <ArrowRight className="h-4 w-4" />
                   </button>
                 </div>
@@ -866,27 +842,27 @@ export default function CustomerPortalPage() {
               <div className="space-y-2 rounded-lg border border-[#E5E5E0] bg-white p-4 text-[12px]">
                 <div className="flex items-center justify-between">
                   <p className="font-mono-code text-[10px] font-semibold tracking-[0.06em] text-[#71717A] uppercase">
-                    Live TMS Receipt
+                    {t.liveTmsReceipt}
                   </p>
                   <StatusPill status={conversation.shipment_status} />
                 </div>
                 <div className="divide-y divide-[#F2F2EE]">
                   <div className="flex justify-between py-1.5">
-                    <span className="text-[#71717A]">AWB</span>
+                    <span className="text-[#71717A]">{t.awbLabel}</span>
                     <span className="font-mono-code font-medium text-[#111113]">
                       {conversation.awb}
                     </span>
                   </div>
                   <div className="flex justify-between py-1.5">
-                    <span className="text-[#71717A]">Language</span>
+                    <span className="text-[#71717A]">{t.languageFieldLabel}</span>
                     <span className="font-medium text-[#111113]">
-                      {getLanguageLabel(conversation.language)}
+                      {getLanguageLabel(conversation.language, language)}
                     </span>
                   </div>
                   <div className="flex justify-between py-1.5">
-                    <span className="text-[#71717A]">Issue</span>
+                    <span className="text-[#71717A]">{t.issueLabel}</span>
                     <span className="font-medium text-[#111113]">
-                      {getReasonLabel(conversation.reason_code)}
+                      {getReasonLabel(conversation.reason_code, language)}
                     </span>
                   </div>
                 </div>
@@ -894,7 +870,7 @@ export default function CustomerPortalPage() {
                   to="/ops"
                   className="inline-flex items-center gap-1 pt-1 text-[12px] font-medium text-[#1D4ED8] hover:underline"
                 >
-                  Inspect in Ops Console
+                  {t.inspectInOps}
                   <ExternalLink className="h-3 w-3" />
                 </Link>
               </div>
@@ -902,7 +878,7 @@ export default function CustomerPortalPage() {
 
             {recentAwbs.length > 1 && (
               <div className="rounded-lg border border-[#E5E5E0] bg-white p-3">
-                <p className="mb-2 text-[11px] font-semibold text-[#52525B]">Recent test chats</p>
+                <p className="mb-2 text-[11px] font-semibold text-[#52525B]">{t.recentTestChats}</p>
                 <div className="space-y-1">
                   {recentAwbs.map((item) => (
                     <button
@@ -912,7 +888,7 @@ export default function CustomerPortalPage() {
                       className={`flex w-full cursor-pointer items-center justify-between rounded-md px-2.5 py-1.5 text-[11px] ${
                         conversation?.awb === item.awb
                           ? 'bg-[#EFF6FF] text-[#1E40AF]'
-                          : 'hover:bg-[#F7F7F5] text-[#52525B]'
+                          : 'text-[#52525B] hover:bg-[#F7F7F5]'
                       }`}
                     >
                       <span className="font-mono-code font-medium">{item.awb}</span>
@@ -932,16 +908,16 @@ export default function CustomerPortalPage() {
                   <div className="min-w-0">
                     <div className="flex items-center gap-1">
                       <p className="truncate text-[13px] font-semibold">
-                        {conversation?.brand ?? activeProfile?.brand ?? 'Dellivery'} Support
+                        {conversation?.brand ?? activeProfile?.brand ?? 'Dellivery'} {t.supportSuffix}
                       </p>
                       <BadgeCheck className="h-3.5 w-3.5 shrink-0 text-[#86EFAC]" />
                     </div>
                     <p className="font-mono-code truncate text-[10px] text-white/80">
                       {conversation
-                        ? `${conversation.awb} · ${getLanguageLabel(conversation.language)}`
+                        ? `${conversation.awb} · ${getLanguageLabel(conversation.language, language)}`
                         : activeProfile
-                          ? `${activeProfile.customer_name} · Ready`
-                          : 'Official Business Account'}
+                          ? `${activeProfile.customer_name} · ${t.readyStatus}`
+                          : t.officialBusinessAccount}
                     </p>
                   </div>
                 </div>
@@ -949,13 +925,13 @@ export default function CustomerPortalPage() {
                 {conversation && (
                   <button
                     type="button"
-                    disabled={busy}
+                    disabled={busy || conversation.opted_out}
                     onClick={() => void handleReminder()}
-                    title="Send 1 reminder"
-                    className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-white/15 px-2 py-1 text-[10px] font-medium text-white hover:bg-white/25 disabled:opacity-50"
+                    title={t.remindTitle}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-white/15 px-2 py-1 text-[10px] font-medium whitespace-nowrap text-white hover:bg-white/25 disabled:opacity-50"
                   >
                     <Bell className="h-3 w-3" />
-                    Remind
+                    {t.remindBtn}
                   </button>
                 )}
               </div>
@@ -964,27 +940,29 @@ export default function CustomerPortalPage() {
                 {!conversation ? (
                   <div className="mx-auto mt-10 max-w-[320px] rounded-lg border border-[#E5E5E0] bg-white p-5 text-center shadow-2xs">
                     <p className="font-display text-[15px] font-semibold text-[#111113]">
-                      {activeProfile ? activeProfile.title : 'Choose a profile'}
+                      {activeProfile ? getProfileTitle(activeProfile) : t.chooseProfileTitle}
                     </p>
                     {activeProfile && (
                       <>
-                        <p className="mt-1 text-[12px] text-[#52525B]">{activeProfile.purpose}</p>
+                        <p className="mt-1 text-[12px] text-[#52525B]">
+                          {getProfilePurpose(activeProfile)}
+                        </p>
                         <div className="mt-3 space-y-1 rounded-md border border-[#E5E5E0] bg-[#F7F7F5] p-2.5 text-left text-[11px]">
-                          <div className="flex justify-between">
-                            <span className="text-[#71717A]">Order</span>
-                            <span className="font-medium text-[#111113]">
+                          <div className="flex justify-between gap-2">
+                            <span className="text-[#71717A]">{t.orderLabel}</span>
+                            <span className="text-right font-medium text-[#111113]">
                               {activeProfile.brand} · {activeProfile.item_name}
                             </span>
                           </div>
-                          <div className="flex justify-between">
-                            <span className="text-[#71717A]">Amount</span>
+                          <div className="flex justify-between gap-2">
+                            <span className="text-[#71717A]">{t.amountLabel}</span>
                             <span className="font-mono-code font-medium text-[#111113]">
-                              ₹{activeProfile.cod_amount} COD
+                              ₹{activeProfile.cod_amount} {t.codSuffix}
                             </span>
                           </div>
                           {activeProfile.address.pincode && (
-                            <div className="flex justify-between">
-                              <span className="text-[#71717A]">City / Pin</span>
+                            <div className="flex justify-between gap-2">
+                              <span className="text-[#71717A]">{t.cityPinLabel}</span>
                               <span className="font-mono-code font-medium text-[#111113]">
                                 {activeProfile.address.city} {activeProfile.address.pincode}
                               </span>
@@ -995,10 +973,11 @@ export default function CustomerPortalPage() {
                           <button
                             type="button"
                             onClick={() => setLanguage(activeProfile.preferred_language)}
-                            className="mt-2.5 w-full cursor-pointer rounded-md border border-[#BFDBFE] bg-[#EFF6FF] py-1 text-[11px] font-medium text-[#1E40AF]"
+                            className="mt-2.5 w-full cursor-pointer rounded-md border border-[#BFDBFE] bg-[#EFF6FF] px-2 py-1 text-[11px] font-medium text-[#1E40AF]"
                           >
-                            Switch to profile language (
-                            {getLanguageLabel(activeProfile.preferred_language)})
+                            {t.switchProfileLang(
+                              getLanguageLabel(activeProfile.preferred_language, language),
+                            )}
                           </button>
                         )}
                         <button
@@ -1007,7 +986,7 @@ export default function CustomerPortalPage() {
                           onClick={() => void handleStartConversation()}
                           className="mt-3 inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-md bg-[#1D4ED8] text-[12px] font-semibold text-white hover:bg-[#1E40AF] disabled:opacity-50"
                         >
-                          {busy ? 'Starting...' : 'Start Delivery Chat'}
+                          {busy ? t.starting : t.startDeliveryChat}
                           <ArrowRight className="h-3.5 w-3.5" />
                         </button>
                       </>
@@ -1017,7 +996,7 @@ export default function CustomerPortalPage() {
                   <>
                     <div className="flex justify-center">
                       <span className="rounded-md bg-[#FFF5C2] px-2.5 py-1 text-[10px] font-medium text-[#52525B] shadow-2xs">
-                        {getReasonLabel(conversation.reason_code)}
+                        {getReasonLabel(conversation.reason_code, language)}
                       </span>
                     </div>
 
@@ -1040,7 +1019,7 @@ export default function CustomerPortalPage() {
                           >
                             {isHuman && (
                               <p className="mb-0.5 text-[10px] font-semibold text-[#B54708]">
-                                Support Agent
+                                {t.supportAgentTag}
                               </p>
                             )}
                             <p className="whitespace-pre-wrap">{msg.content}</p>
@@ -1064,7 +1043,7 @@ export default function CustomerPortalPage() {
                         </div>
                         <div className="bubble-in flex justify-start">
                           <div className="rounded-lg rounded-tl-none border border-[#E5E5E0] bg-white px-3 py-2 text-[12px] text-[#71717A]">
-                            <span className="animate-pulse">Typing...</span>
+                            <span className="animate-pulse">{t.typingIndicator}</span>
                           </div>
                         </div>
                       </>
@@ -1072,8 +1051,8 @@ export default function CustomerPortalPage() {
 
                     {conversation.opted_out && (
                       <div className="flex justify-center">
-                        <span className="rounded-md border border-[#E4E4E7] bg-white px-3 py-1 text-[11px] font-medium text-[#3F3F46]">
-                          Opted out via STOP — automated messages paused
+                        <span className="rounded-md border border-[#E4E4E7] bg-white px-3 py-1 text-center text-[11px] font-medium text-[#3F3F46]">
+                          {t.optedOutBanner}
                         </span>
                       </div>
                     )}
@@ -1082,7 +1061,7 @@ export default function CustomerPortalPage() {
                 )}
               </div>
 
-              {conversation && activeScenario && (
+              {conversation && !conversation.opted_out && activeScenario && (
                 <div className="flex flex-wrap gap-1 border-t border-[#E5E5E0] bg-[#F7F7F5] px-3 py-2">
                   {activeScenario.chips.map((chip) => (
                     <button
@@ -1107,7 +1086,7 @@ export default function CustomerPortalPage() {
                 <div ref={popoverRef} className="relative">
                   <button
                     type="button"
-                    aria-label="Serviceable pincodes"
+                    aria-label={t.serviceablePincodesAria}
                     onClick={() => setPinPopoverOpen((v) => !v)}
                     className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-md border border-[#D4D4CE] bg-white text-[#52525B] hover:text-[#1D4ED8]"
                   >
@@ -1117,11 +1096,11 @@ export default function CustomerPortalPage() {
                     <div className="fade-in absolute bottom-11 left-0 z-40 w-72 rounded-lg border border-[#D4D4CE] bg-white p-3 shadow-md">
                       <div className="mb-2 flex items-center justify-between">
                         <p className="text-[12px] font-semibold text-[#111113]">
-                          Serviceable Pincodes
+                          {t.serviceablePincodesTitle}
                         </p>
                         <button
                           type="button"
-                          aria-label="Close pincodes"
+                          aria-label={t.closePincodesAria}
                           onClick={() => setPinPopoverOpen(false)}
                           className="cursor-pointer text-[#71717A] hover:text-[#111113]"
                         >
@@ -1147,7 +1126,7 @@ export default function CustomerPortalPage() {
                       </div>
                       <div className="mt-2.5 flex gap-1.5 border-t border-[#E5E5E0] pt-2.5">
                         <label htmlFor="quick-pin-input" className="sr-only">
-                          Check pincode
+                          {t.checkPincodeAria}
                         </label>
                         <input
                           id="quick-pin-input"
@@ -1156,7 +1135,7 @@ export default function CustomerPortalPage() {
                           maxLength={6}
                           value={quickPinInput}
                           onChange={(e) => setQuickPinInput(e.target.value.replace(/\D/g, ''))}
-                          placeholder="6-digit pincode"
+                          placeholder={t.sixDigitPincodePlaceholder}
                           className="font-mono-code h-7 min-w-0 flex-1 rounded-md border border-[#E5E5E0] bg-white px-2 text-[11px]"
                         />
                         <button
@@ -1164,7 +1143,7 @@ export default function CustomerPortalPage() {
                           onClick={() => void handleQuickPinCheck()}
                           className="h-7 cursor-pointer rounded-md bg-[#111113] px-2.5 text-[11px] font-medium text-white"
                         >
-                          Check
+                          {common.check}
                         </button>
                       </div>
                       {quickPinResult && (
@@ -1175,8 +1154,8 @@ export default function CustomerPortalPage() {
                         >
                           {quickPinResult.pincode}:{' '}
                           {quickPinResult.serviceable
-                            ? 'Serviceable'
-                            : quickPinResult.reason ?? 'Not serviceable'}
+                            ? t.serviceableLabel
+                            : quickPinResult.reason ?? t.notServiceableLabel}
                         </p>
                       )}
                     </div>
@@ -1184,23 +1163,29 @@ export default function CustomerPortalPage() {
                 </div>
 
                 <label htmlFor="customer-chat-input" className="sr-only">
-                  Customer message
+                  {t.customerMessageAria}
                 </label>
                 <input
                   id="customer-chat-input"
                   name="chat_message"
                   type="text"
-                  disabled={!conversation}
+                  disabled={isInputDisabled}
                   value={chatText}
                   onChange={(e) => setChatText(e.target.value)}
-                  placeholder={conversation ? t.messagePlaceholder : 'Start a chat first...'}
-                  className="h-9 min-w-0 flex-1 rounded-md border border-[#D4D4CE] bg-white px-3 text-[13px] text-[#111113] placeholder-[#A1A1AA] focus:border-[#1D4ED8] focus:outline-none disabled:bg-[#F7F7F5]"
+                  placeholder={
+                    !conversation
+                      ? t.startChatFirstPlaceholder
+                      : conversation.opted_out
+                        ? t.optedOutPlaceholder
+                        : t.messagePlaceholder
+                  }
+                  className="h-9 min-w-0 flex-1 rounded-md border border-[#D4D4CE] bg-white px-3 text-[13px] text-[#111113] placeholder-[#A1A1AA] focus:border-[#1D4ED8] focus:outline-none disabled:cursor-not-allowed disabled:bg-[#F7F7F5]"
                 />
                 <button
                   type="submit"
-                  aria-label="Send message"
-                  disabled={busy || !conversation || !chatText.trim()}
-                  className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-md bg-[#1D4ED8] text-white transition hover:bg-[#1E40AF] disabled:opacity-40"
+                  aria-label={t.sendMessageAria}
+                  disabled={busy || isInputDisabled || !chatText.trim()}
+                  className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-md bg-[#1D4ED8] text-white transition hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   <Send className="h-4 w-4" />
                 </button>

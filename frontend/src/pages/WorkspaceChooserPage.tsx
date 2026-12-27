@@ -2,42 +2,19 @@ import { Link } from 'react-router-dom'
 import { ArrowRight, CheckCircle2, LayoutDashboard, MessageSquare } from 'lucide-react'
 import PublicNavbar from '../components/PublicNavbar'
 import { useAuth } from '../context/useAuth'
-
-const CHOICES = [
-  {
-    to: '/ops',
-    tag: '01 · Operations',
-    title: 'Ops Control Tower',
-    description:
-      'High-density 3-pane desk with live shipment queue, customer conversation view, masked LLM log toggle, human takeover, and append-only TMS timeline.',
-    bullets: ['Auto-loads active NDR queue', 'Live TMS write-back verification', 'Manual action overrides'],
-    cta: 'Open Ops Console',
-    icon: LayoutDashboard,
-  },
-  {
-    to: '/chat',
-    tag: '02 · Simulator',
-    title: 'Customer Chat Workspace',
-    description:
-      'Test the assistant from a realistic WhatsApp mobile frame. Choose English, Hinglish, Hindi, or Tamil with 5 preset personas or create your own profile.',
-    bullets: ['WhatsApp-style mobile chat', 'Live 6-digit pincode checks', 'Syncs straight to Ops queue'],
-    cta: 'Launch Chat Simulator',
-    icon: MessageSquare,
-  },
-  {
-    to: '/resolved-tickets',
-    tag: '03 · Archive',
-    title: 'Resolved Tickets (300)',
-    description:
-      'Inspect every completed conversation across 5 brands and 4 languages with plain-English summaries, pagination, and full raw transcripts.',
-    bullets: ['Paginated high-density table', 'Filter by outcome, brand, language', 'Side-by-side ticket summaries'],
-    cta: 'Browse Resolved Tickets',
-    icon: CheckCircle2,
-  },
-] as const
+import { useLanguage } from '../context/useLanguage'
+import { UI_STRINGS } from '../i18n'
 
 export default function WorkspaceChooserPage() {
   const { user } = useAuth()
+  const { language } = useLanguage()
+  const t = UI_STRINGS[language].workspace
+
+  const choices = [
+    { to: '/ops', icon: LayoutDashboard, ...t.ops },
+    { to: '/chat', icon: MessageSquare, ...t.chat },
+    { to: '/resolved-tickets', icon: CheckCircle2, ...t.resolved },
+  ]
 
   return (
     <div className="min-h-screen bg-[#F7F7F5] text-[#111113]">
@@ -46,19 +23,16 @@ export default function WorkspaceChooserPage() {
       <main className="mx-auto max-w-[1200px] px-5 py-14">
         <div className="page-enter mb-10 max-w-xl">
           <p className="font-mono-code text-[11px] font-semibold tracking-[0.08em] text-[#1D4ED8] uppercase">
-            {user ? `Welcome, ${user.full_name}` : 'Select Workspace'}
+            {user ? t.welcomeUser(user.full_name) : t.selectWorkspace}
           </p>
           <h1 className="font-display mt-1.5 text-[30px] font-bold tracking-[-0.025em] text-[#111113]">
-            Where would you like to start?
+            {t.heading}
           </h1>
-          <p className="mt-2 text-[14px] text-[#52525B]">
-            Choose a workspace card below. Hover to highlight any mode and switch back anytime from
-            the navigation bar.
-          </p>
+          <p className="mt-2 text-[14px] text-[#52525B]">{t.subheading}</p>
         </div>
 
         <div className="group/arena grid gap-5 md:grid-cols-3">
-          {CHOICES.map((item) => {
+          {choices.map((item) => {
             const Icon = item.icon
             return (
               <Link
@@ -104,19 +78,19 @@ export default function WorkspaceChooserPage() {
 
         <div className="mt-8 flex flex-wrap items-center gap-4 text-[12px] text-[#71717A]">
           <Link to="/guardrails" className="hover:text-[#111113] hover:underline">
-            Guardrails & PII Inspector
+            {t.guardrailsLink}
           </Link>
           <span>·</span>
           <Link to="/brands" className="hover:text-[#111113] hover:underline">
-            Brand Policies
+            {t.brandsLink}
           </Link>
           <span>·</span>
           <Link to="/audit" className="hover:text-[#111113] hover:underline">
-            Global Audit Trail
+            {t.auditLink}
           </Link>
           <span>·</span>
           <Link to="/setup" className="hover:text-[#111113] hover:underline">
-            Developer Setup & Docker Guide
+            {t.setupLink}
           </Link>
         </div>
       </main>

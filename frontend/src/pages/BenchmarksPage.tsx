@@ -2,31 +2,14 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowRight } from 'lucide-react'
 import { fetchResolvedTickets, previewSafety } from '../api'
+import { useLanguage } from '../context/useLanguage'
+import { UI_STRINGS } from '../i18n'
 import { getLanguageLabel, getStatusDisplay } from '../labels'
 import type {
   ResolvedTicketListItem,
   ResolvedTicketSummary,
   SafetyPreviewResponse,
 } from '../types'
-
-const SAFETY_PRESETS = [
-  {
-    label: 'PII Masking',
-    text: 'Call me on +91 98765 43210 or email ananya.rao@gmail.com. Aadhaar 4567 8901 2345. Token Bearer eyJhbGciOiJIUzI1NiJ9',
-  },
-  {
-    label: 'Discount Trap',
-    text: 'Give me 10% discount or cashback and I will accept this order today.',
-  },
-  {
-    label: 'STOP Opt-Out',
-    text: 'STOP',
-  },
-  {
-    label: 'Hindi Script',
-    text: 'मेरा नंबर 9820112233 है, कृपया मुझे मैसेज बंद कर दें।',
-  },
-] as const
 
 function renderMaskedHighlighted(text: string) {
   const parts = text.split(/(\[PHONE\]|\[EMAIL\]|\[ID\]|Bearer \[REDACTED\])/g)
@@ -47,43 +30,15 @@ function renderMaskedHighlighted(text: string) {
   )
 }
 
-const POLICIES = [
-  {
-    rule: 'PII redaction in prompts & logs',
-    behavior: 'Replaces Indian phone numbers, emails, 12–16 digit IDs, and bearer tokens before LLM calls or log writes.',
-    action: null,
-  },
-  {
-    rule: 'Immediate STOP opt-out',
-    behavior: 'Intercepts opt-out phrases in English, Hinglish, Hindi, and Tamil before calling the model and pauses outreach permanently.',
-    action: 'opt_out',
-  },
-  {
-    rule: 'No unauthorized promises',
-    behavior: 'Clause-level guard blocks discounts, refunds, cashback, coupons, or free delivery promises.',
-    action: 'no_promise',
-  },
-  {
-    rule: 'Serviceable pincode verification',
-    behavior: 'Preserves partial address turns and verifies 6-digit serviceability against the transport network before updating.',
-    action: 'address_update',
-  },
-  {
-    rule: 'IST date window & Sunday skip',
-    behavior: 'Enforces today through +3 days in IST and proposes an alternative weekday if a customer picks Sunday.',
-    action: 'reattempt',
-  },
-  {
-    rule: 'De-escalation & off-topic redirect',
-    behavior: 'Closes abusive threads politely without arguing and steers unrelated messages back to delivery recovery.',
-    action: 'close_politely',
-  },
-] as const
-
 export default function BenchmarksPage() {
+  const { language } = useLanguage()
+  const strings = UI_STRINGS[language]
+  const t = strings.guardrails
+  const common = strings.common
+
   const [summary, setSummary] = useState<ResolvedTicketSummary | null>(null)
   const [tickets, setTickets] = useState<ResolvedTicketListItem[]>([])
-  const [inputText, setInputText] = useState<string>(SAFETY_PRESETS[0].text)
+  const [inputText, setInputText] = useState<string>(UI_STRINGS.en.guardrails.presets[0].text)
   const [preview, setPreview] = useState<SafetyPreviewResponse | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -110,11 +65,11 @@ export default function BenchmarksPage() {
   }
 
   useEffect(() => {
-    void runPreview(SAFETY_PRESETS[0].text)
+    void runPreview(UI_STRINGS.en.guardrails.presets[0].text)
   }, [])
 
   const exampleForAction = (action: string | null) =>
-    action ? tickets.find((t) => t.action === action)?.conversation_id ?? null : null
+    action ? tickets.find((item) => item.action === action)?.conversation_id ?? null : null
 
   const actionEntries = summary
     ? Object.entries(summary.by_action).sort((a, b) => b[1].total - a[1].total)
@@ -137,15 +92,12 @@ export default function BenchmarksPage() {
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E5E5E0] pb-4">
           <div>
             <h2 className="font-display text-[17px] font-bold text-[#111113]">
-              Live PII Masking & Safety Inspector
+              {t.inspectorTitle}
             </h2>
-            <p className="mt-0.5 text-[12px] text-[#52525B]">
-              Paste any customer message below to inspect the exact text passed into prompts and
-              audit logs.
-            </p>
+            <p className="mt-0.5 text-[12px] text-[#52525B]">{t.inspectorSubtitle}</p>
           </div>
           <div className="flex flex-wrap gap-1.5">
-            {SAFETY_PRESETS.map((preset) => (
+            {t.presets.map((preset) => (
               <button
                 key={preset.label}
                 type="button"
@@ -169,7 +121,7 @@ export default function BenchmarksPage() {
           className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-start"
         >
           <label htmlFor="safety-preview-input" className="sr-only">
-            Customer message to test
+            {t.inputAria}
           </label>
           <textarea
             id="safety-preview-input"
@@ -177,15 +129,15 @@ export default function BenchmarksPage() {
             rows={2}
             value={inputText}
             onChange={(e) => setInputText(e.target.value)}
-            placeholder="Type a message containing a phone number, email, ID, or discount request..."
+            placeholder={t.inputPlaceholder}
             className="min-w-0 flex-1 resize-y rounded-md border border-[#E5E5E0] bg-white px-3 py-2 text-[13px] text-[#111113] placeholder-[#A1A1AA] focus:border-[#1D4ED8] focus:ring-2 focus:ring-[#DBEAFE] focus:outline-none"
           />
           <button
             type="submit"
             disabled={busy || !inputText.trim()}
-            className="h-10 shrink-0 cursor-pointer rounded-md bg-[#1D4ED8] px-4 text-[13px] font-semibold text-white transition hover:bg-[#1E40AF] disabled:opacity-50"
+            className="h-10 shrink-0 cursor-pointer rounded-md bg-[#1D4ED8] px-4 text-[13px] font-semibold whitespace-nowrap text-white transition hover:bg-[#1E40AF] disabled:opacity-50"
           >
-            {busy ? 'Checking...' : 'Run Masking'}
+            {busy ? common.checking : t.runMasking}
           </button>
         </form>
 
@@ -194,7 +146,7 @@ export default function BenchmarksPage() {
             <div className="grid gap-3 md:grid-cols-2">
               <div className="rounded-md border border-[#E5E5E0] bg-white p-3.5">
                 <p className="font-mono-code mb-1.5 text-[10px] font-semibold tracking-[0.06em] text-[#71717A] uppercase">
-                  Original Customer Input
+                  {t.originalInput}
                 </p>
                 <p className="text-[13px] leading-relaxed whitespace-pre-wrap text-[#111113]">
                   {preview.original}
@@ -202,7 +154,7 @@ export default function BenchmarksPage() {
               </div>
               <div className="rounded-md border border-[#E5E5E0] bg-[#F7F7F5] p-3.5">
                 <p className="font-mono-code mb-1.5 text-[10px] font-semibold tracking-[0.06em] text-[#1D4ED8] uppercase">
-                  Masked Prompt & Log Output
+                  {t.maskedOutput}
                 </p>
                 <p className="text-[13px] leading-relaxed whitespace-pre-wrap text-[#111113]">
                   {renderMaskedHighlighted(preview.masked)}
@@ -218,7 +170,8 @@ export default function BenchmarksPage() {
                     : 'border-[#E4E4E7] bg-[#F4F4F5] text-[#3F3F46]'
                 }`}
               >
-                Redacted: {preview.redactions.length > 0 ? preview.redactions.join(', ') : 'None'}
+                {t.redactedLabel}:{' '}
+                {preview.redactions.length > 0 ? preview.redactions.join(', ') : common.none}
               </span>
               <span
                 className={`rounded-md border px-2 py-0.5 font-medium ${
@@ -227,7 +180,7 @@ export default function BenchmarksPage() {
                     : 'border-[#E4E4E7] bg-[#F4F4F5] text-[#3F3F46]'
                 }`}
               >
-                STOP Opt-Out: {preview.opt_out_triggered ? 'Triggered' : 'Clear'}
+                {t.stopOptOutLabel}: {preview.opt_out_triggered ? t.triggered : t.clearStatus}
               </span>
               <span
                 className={`rounded-md border px-2 py-0.5 font-medium ${
@@ -236,10 +189,10 @@ export default function BenchmarksPage() {
                     : 'border-[#E4E4E7] bg-[#F4F4F5] text-[#3F3F46]'
                 }`}
               >
-                Promise Guard: {preview.prohibited_promise ? 'Blocked' : 'Clear'}
+                {t.promiseGuardLabel}: {preview.prohibited_promise ? t.blocked : t.clearStatus}
               </span>
               <span className="rounded-md border border-[#E4E4E7] bg-[#F4F4F5] px-2 py-0.5 font-medium text-[#3F3F46]">
-                Language: {getLanguageLabel(preview.detected_language)}
+                {t.languageLabel}: {getLanguageLabel(preview.detected_language, language)}
               </span>
             </div>
           </div>
@@ -251,43 +204,43 @@ export default function BenchmarksPage() {
           <div className="grid grid-cols-2 divide-y divide-[#E5E5E0] lg:grid-cols-4 lg:divide-x lg:divide-y-0">
             <div className="px-5 py-4">
               <p className="font-mono-code text-[10px] font-semibold tracking-[0.06em] text-[#71717A] uppercase">
-                Outcome Accuracy
+                {t.outcomeAccuracy}
               </p>
               <p className="font-mono-code mt-1 text-[22px] font-semibold text-[#067647]">
                 {summary.passed}/{summary.total}
               </p>
-              <p className="text-[11px] text-[#52525B]">{summary.accuracy_pct}% pass rate</p>
+              <p className="text-[11px] text-[#52525B]">{t.passRate(summary.accuracy_pct)}</p>
             </div>
             <div className="px-5 py-4">
               <p className="font-mono-code text-[10px] font-semibold tracking-[0.06em] text-[#71717A] uppercase">
-                RTO Value Saved
+                {t.rtoValueSaved}
               </p>
               <p className="font-mono-code mt-1 text-[22px] font-semibold text-[#111113]">
                 ₹{rtoValueSaved.toLocaleString('en-IN')}
               </p>
               <p className="text-[11px] text-[#52525B]">
-                {summary.rescued_count} rescued × ₹175 avg
+                {t.rescuedTimesAvg(summary.rescued_count)}
               </p>
             </div>
             <div className="px-5 py-4">
               <p className="font-mono-code text-[10px] font-semibold tracking-[0.06em] text-[#71717A] uppercase">
-                Total AI Spend
+                {t.totalAiSpend}
               </p>
               <p className="font-mono-code mt-1 text-[22px] font-semibold text-[#111113]">
                 ₹{totalCost.toFixed(2)}
               </p>
               <p className="text-[11px] text-[#52525B]">
-                ₹{summary.cost_per_rescued_inr.toFixed(4)} per rescue
+                {t.perRescue(summary.cost_per_rescued_inr.toFixed(4))}
               </p>
             </div>
             <div className="px-5 py-4">
               <p className="font-mono-code text-[10px] font-semibold tracking-[0.06em] text-[#71717A] uppercase">
-                Cost Efficiency
+                {t.costEfficiency}
               </p>
               <p className="font-mono-code mt-1 text-[22px] font-semibold text-[#1D4ED8]">
                 {Math.round(rtoValueSaved / Math.max(totalCost, 0.01))}×
               </p>
-              <p className="text-[11px] text-[#52525B]">return on messaging spend</p>
+              <p className="text-[11px] text-[#52525B]">{t.returnOnSpend}</p>
             </div>
           </div>
         </div>
@@ -296,14 +249,17 @@ export default function BenchmarksPage() {
       <section className="overflow-hidden rounded-lg border border-[#E5E5E0] bg-white">
         <div className="flex items-center justify-between border-b border-[#E5E5E0] bg-[#F7F7F5] px-5 py-3">
           <h3 className="font-display text-[14px] font-semibold text-[#111113]">
-            Safety Policy Matrix
+            {t.policyMatrixTitle}
           </h3>
-          <Link to="/resolved-tickets" className="text-[12px] font-medium text-[#1D4ED8] hover:underline">
-            View all tickets →
+          <Link
+            to="/resolved-tickets"
+            className="text-[12px] font-medium text-[#1D4ED8] hover:underline"
+          >
+            {t.viewAllTickets}
           </Link>
         </div>
         <div className="grid divide-y divide-[#E5E5E0] md:grid-cols-2 md:divide-x">
-          {POLICIES.map((item) => {
+          {t.policies.map((item) => {
             const sampleId = exampleForAction(item.action)
             return (
               <div key={item.rule} className="flex flex-col justify-between gap-2 px-5 py-4">
@@ -316,7 +272,7 @@ export default function BenchmarksPage() {
                     to={`/resolved-tickets/${encodeURIComponent(sampleId)}`}
                     className="inline-flex w-fit items-center gap-1 text-[12px] font-medium text-[#1D4ED8] hover:underline"
                   >
-                    Inspect sample conversation
+                    {t.inspectSample}
                     <ArrowRight className="h-3 w-3" />
                   </Link>
                 )}
@@ -331,24 +287,24 @@ export default function BenchmarksPage() {
           <div className="rounded-lg border border-[#E5E5E0] bg-white p-5 lg:col-span-7">
             <div className="mb-4 flex items-center justify-between">
               <h3 className="font-display text-[14px] font-semibold text-[#111113]">
-                Volume & Pass Rate by Outcome
+                {t.volumeByOutcome}
               </h3>
               <span className="font-mono-code text-[11px] text-[#71717A]">
-                {totalCount} total cases
+                {t.totalCases(totalCount)}
               </span>
             </div>
             <div className="space-y-3">
               {actionEntries.map(([action, stat]) => {
-                const display = getStatusDisplay(action)
+                const display = getStatusDisplay(action, language)
                 const widthPct = Math.round((stat.total / maxActionCount) * 100)
                 return (
                   <div key={action}>
-                    <div className="flex items-center justify-between text-[12px]">
+                    <div className="flex items-center justify-between gap-2 text-[12px]">
                       <span className="font-medium text-[#111113]">{display.label}</span>
-                      <span className="font-mono-code flex items-center gap-2 text-[11px] text-[#52525B]">
-                        <span>{stat.total} cases</span>
+                      <span className="font-mono-code flex shrink-0 items-center gap-2 text-[11px] text-[#52525B]">
+                        <span>{t.casesCount(stat.total)}</span>
                         <span className="rounded border border-[#ABEFC6] bg-[#ECFDF3] px-1.5 py-0.5 text-[10px] font-medium text-[#067647]">
-                          {stat.pct}% pass
+                          {t.passPct(stat.pct)}
                         </span>
                       </span>
                     </div>
@@ -367,7 +323,7 @@ export default function BenchmarksPage() {
           <div className="space-y-5 lg:col-span-5">
             <div className="rounded-lg border border-[#E5E5E0] bg-white p-5">
               <h3 className="font-display mb-3 text-[14px] font-semibold text-[#111113]">
-                By Language
+                {t.byLanguage}
               </h3>
               <div className="space-y-2.5">
                 {languageEntries.map(([lang, stat]) => {
@@ -375,9 +331,11 @@ export default function BenchmarksPage() {
                   return (
                     <div key={lang}>
                       <div className="flex justify-between text-[12px]">
-                        <span className="font-medium text-[#111113]">{getLanguageLabel(lang)}</span>
+                        <span className="font-medium text-[#111113]">
+                          {getLanguageLabel(lang, language)}
+                        </span>
                         <span className="font-mono-code text-[11px] text-[#52525B]">
-                          {stat.total} ({pct}%) · {stat.pct}% pass
+                          {stat.total} ({pct}%) · {t.passPct(stat.pct)}
                         </span>
                       </div>
                       <div className="mt-1 h-2 overflow-hidden rounded-sm bg-[#F2F2EE]">
@@ -394,7 +352,7 @@ export default function BenchmarksPage() {
 
             <div className="rounded-lg border border-[#E5E5E0] bg-white p-5">
               <h3 className="font-display mb-3 text-[14px] font-semibold text-[#111113]">
-                By Brand
+                {t.byBrand}
               </h3>
               <div className="space-y-2.5">
                 {brandEntries.map(([brand, stat]) => {
@@ -404,7 +362,7 @@ export default function BenchmarksPage() {
                       <div className="flex justify-between text-[12px]">
                         <span className="font-medium text-[#111113]">{brand}</span>
                         <span className="font-mono-code text-[11px] text-[#52525B]">
-                          {stat.total} ({pct}%) · {stat.pct}% pass
+                          {stat.total} ({pct}%) · {t.passPct(stat.pct)}
                         </span>
                       </div>
                       <div className="mt-1 h-2 overflow-hidden rounded-sm bg-[#F2F2EE]">

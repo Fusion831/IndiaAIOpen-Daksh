@@ -1,13 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import {
-  ChevronDown,
-  MapPin,
-  RefreshCw,
-  Search,
-  Send,
-  UserCheck,
-} from 'lucide-react'
+import { ChevronDown, MapPin, RefreshCw, Search, Send, UserCheck } from 'lucide-react'
 import {
   executeManualAction,
   fetchMetrics,
@@ -22,6 +15,8 @@ import {
 } from '../api'
 import BrandAvatar from '../components/BrandAvatar'
 import StatusPill from '../components/StatusPill'
+import { useLanguage } from '../context/useLanguage'
+import { UI_STRINGS } from '../i18n'
 import { getEventLabel, getLanguageLabel, getReasonLabel } from '../labels'
 import type {
   ManualActionPayload,
@@ -35,6 +30,11 @@ import type {
 } from '../types'
 
 export default function ControlTowerPage() {
+  const { language } = useLanguage()
+  const strings = UI_STRINGS[language]
+  const t = strings.ops
+  const common = strings.common
+
   const [scope, setScope] = useState<OpsScope>('default')
   const [metrics, setMetrics] = useState<OpsMetrics | null>(null)
   const [resolvedSummary, setResolvedSummary] = useState<ResolvedTicketSummary | null>(null)
@@ -69,9 +69,12 @@ export default function ControlTowerPage() {
   const [rtoReason, setRtoReason] = useState('customer_refused')
   const [overrideReason, setOverrideReason] = useState('')
 
-  const showError = (err: unknown) => {
-    setBanner({ kind: 'err', text: err instanceof Error ? err.message : 'Something went wrong' })
-  }
+  const showError = useCallback(
+    (err: unknown) => {
+      setBanner({ kind: 'err', text: err instanceof Error ? err.message : t.genericError })
+    },
+    [t.genericError],
+  )
 
   const refreshQueue = useCallback(async () => {
     try {
@@ -90,7 +93,7 @@ export default function ControlTowerPage() {
     } catch (err) {
       showError(err)
     }
-  }, [filters, scope])
+  }, [filters, scope, showError])
 
   useEffect(() => {
     void fetchResolvedTickets()
@@ -128,7 +131,7 @@ export default function ControlTowerPage() {
         if (includeTms) setVerifyingTms(false)
       }
     },
-    [scope],
+    [scope, showError],
   )
 
   useEffect(() => {
@@ -144,7 +147,7 @@ export default function ControlTowerPage() {
     setBanner(null)
     try {
       const res = await syncOpenNdrs(25)
-      setBanner({ kind: 'ok', text: `Synced ${res.synced} open delivery issues.` })
+      setBanner({ kind: 'ok', text: t.syncedBanner(res.synced) })
       await refreshQueue()
     } catch (err) {
       showError(err)
@@ -159,7 +162,7 @@ export default function ControlTowerPage() {
     setBanner(null)
     try {
       await startConversation(detail.awb)
-      setBanner({ kind: 'ok', text: `Started conversation for ${detail.awb}.` })
+      setBanner({ kind: 'ok', text: t.startedBanner(detail.awb) })
       await Promise.all([refreshQueue(), loadDetail(detail.awb)])
     } catch (err) {
       showError(err)
@@ -176,9 +179,7 @@ export default function ControlTowerPage() {
       await setHumanTakeover(detail.awb, !detail.human_takeover)
       setBanner({
         kind: 'ok',
-        text: !detail.human_takeover
-          ? `You have taken over ${detail.awb}.`
-          : `Returned ${detail.awb} to the AI assistant.`,
+        text: !detail.human_takeover ? t.takeoverOn(detail.awb) : t.takeoverOff(detail.awb),
       })
       await Promise.all([refreshQueue(), loadDetail(detail.awb)])
     } catch (err) {
@@ -196,10 +197,7 @@ export default function ControlTowerPage() {
       const res = await sendReminder(detail.awb)
       setBanner({
         kind: 'ok',
-        text:
-          res.replies.length > 0
-            ? 'Sent 1 reminder to the customer.'
-            : 'Reminder limit reached — flagged for support.',
+        text: res.replies.length > 0 ? t.reminderSent : t.reminderLimit,
       })
       await Promise.all([refreshQueue(), loadDetail(detail.awb)])
     } catch (err) {
@@ -250,7 +248,7 @@ export default function ControlTowerPage() {
       const res = await executeManualAction(detail.awb, payload)
       setBanner({
         kind: res.ok ? 'ok' : 'err',
-        text: res.ok ? 'TMS update saved.' : res.error ?? 'Could not save TMS update.',
+        text: res.ok ? t.tmsSaved : res.error ?? t.tmsSaveFailed,
       })
       if (res.ok) setOverrideOpen(false)
       await Promise.all([refreshQueue(), loadDetail(detail.awb)])
@@ -295,7 +293,7 @@ export default function ControlTowerPage() {
             onClick={() => setBanner(null)}
             className="cursor-pointer font-medium opacity-75 hover:opacity-100"
           >
-            Dismiss
+            {common.dismiss}
           </button>
         </div>
       )}
@@ -304,13 +302,13 @@ export default function ControlTowerPage() {
         <div className="flex flex-wrap items-center divide-x divide-[#E5E5E0]">
           <div className="pr-4">
             <p className="text-[10px] font-semibold tracking-[0.06em] text-[#71717A] uppercase">
-              Contacted
+              {t.contacted}
             </p>
             <p className="font-mono-code text-[16px] font-semibold text-[#111113]">{totalReached}</p>
           </div>
           <div className="px-4">
             <p className="text-[10px] font-semibold tracking-[0.06em] text-[#71717A] uppercase">
-              Resolved
+              {t.resolved}
             </p>
             <p className="font-mono-code text-[16px] font-semibold text-[#111113]">
               {totalResolved}
@@ -318,7 +316,7 @@ export default function ControlTowerPage() {
           </div>
           <div className="px-4">
             <p className="text-[10px] font-semibold tracking-[0.06em] text-[#71717A] uppercase">
-              Rescued %
+              {t.rescuedPct}
             </p>
             <p className="font-mono-code text-[16px] font-semibold text-[#067647]">
               {savedRatePct}%
@@ -326,7 +324,7 @@ export default function ControlTowerPage() {
           </div>
           <div className="px-4">
             <p className="text-[10px] font-semibold tracking-[0.06em] text-[#71717A] uppercase">
-              Median Resolve
+              {t.medianResolve}
             </p>
             <p className="font-mono-code text-[16px] font-semibold text-[#111113]">
               {medianResolve}
@@ -334,7 +332,7 @@ export default function ControlTowerPage() {
           </div>
           <div className="pl-4">
             <p className="text-[10px] font-semibold tracking-[0.06em] text-[#71717A] uppercase">
-              Cost / Rescue
+              {t.costPerRescue}
             </p>
             <p className="font-mono-code text-[16px] font-semibold text-[#111113]">
               ₹{costPerSave.toFixed(3)}
@@ -345,18 +343,18 @@ export default function ControlTowerPage() {
         <div className="flex items-center gap-2">
           <Link
             to="/resolved-tickets"
-            className="inline-flex h-8 items-center rounded-md border border-[#E5E5E0] bg-white px-3 text-[12px] font-medium text-[#111113] transition hover:bg-[#F7F7F5]"
+            className="inline-flex h-8 items-center rounded-md border border-[#E5E5E0] bg-white px-3 text-[12px] font-medium whitespace-nowrap text-[#111113] transition hover:bg-[#F7F7F5]"
           >
-            Resolved ({rtTotal || 300})
+            {t.resolvedBtn(rtTotal || 300)}
           </Link>
           <button
             type="button"
             onClick={() => void handleSync()}
             disabled={loading}
-            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md bg-[#1D4ED8] px-3 text-[12px] font-medium text-white transition hover:bg-[#1E40AF] disabled:opacity-50"
+            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md bg-[#1D4ED8] px-3 text-[12px] font-medium whitespace-nowrap text-white transition hover:bg-[#1E40AF] disabled:opacity-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-            Sync Now
+            {t.syncNow}
           </button>
         </div>
       </div>
@@ -375,7 +373,7 @@ export default function ControlTowerPage() {
                       : 'text-[#52525B]'
                   }`}
                 >
-                  Live
+                  {t.liveTab}
                 </button>
                 <button
                   type="button"
@@ -386,17 +384,17 @@ export default function ControlTowerPage() {
                       : 'text-[#52525B]'
                   }`}
                 >
-                  All
+                  {t.allTab}
                 </button>
               </div>
               <span className="font-mono-code text-[11px] text-[#71717A]">
-                {totalShipments} items
+                {t.itemsCount(totalShipments)}
               </span>
             </div>
 
             <div className="relative">
               <label htmlFor="ops-queue-search" className="sr-only">
-                Search shipments
+                {t.searchAria}
               </label>
               <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[#71717A]" />
               <input
@@ -405,14 +403,14 @@ export default function ControlTowerPage() {
                 type="text"
                 value={filters.search ?? ''}
                 onChange={(e) => setFilters((f) => ({ ...f, search: e.target.value || undefined }))}
-                placeholder="Search AWB, brand..."
+                placeholder={t.searchPlaceholder}
                 className="h-8 w-full rounded-md border border-[#E5E5E0] bg-white pr-2.5 pl-8 text-[12px] text-[#111113] placeholder-[#A1A1AA] focus:border-[#1D4ED8] focus:outline-none"
               />
             </div>
 
             <div className="grid grid-cols-2 gap-1.5">
               <label htmlFor="ops-filter-reason" className="sr-only">
-                Filter by reason
+                {t.filterReasonAria}
               </label>
               <select
                 id="ops-filter-reason"
@@ -423,16 +421,16 @@ export default function ControlTowerPage() {
                 }
                 className="h-7 rounded-md border border-[#E5E5E0] bg-white px-2 text-[11px] text-[#3F3F46] focus:border-[#1D4ED8] focus:outline-none"
               >
-                <option value="">All reasons</option>
+                <option value="">{t.allReasons}</option>
                 {facets.reason_codes.map((r) => (
                   <option key={r} value={r}>
-                    {getReasonLabel(r)}
+                    {getReasonLabel(r, language)}
                   </option>
                 ))}
               </select>
 
               <label htmlFor="ops-filter-brand" className="sr-only">
-                Filter by brand
+                {t.filterBrandAria}
               </label>
               <select
                 id="ops-filter-brand"
@@ -441,7 +439,7 @@ export default function ControlTowerPage() {
                 onChange={(e) => setFilters((f) => ({ ...f, brand: e.target.value || undefined }))}
                 className="h-7 rounded-md border border-[#E5E5E0] bg-white px-2 text-[11px] text-[#3F3F46] focus:border-[#1D4ED8] focus:outline-none"
               >
-                <option value="">All brands</option>
+                <option value="">{t.allBrands}</option>
                 {facets.brands.map((b) => (
                   <option key={b} value={b}>
                     {b}
@@ -467,14 +465,15 @@ export default function ControlTowerPage() {
                 }
                 className="accent-[#1D4ED8]"
               />
-              Takeovers only
+              {t.takeoversOnly}
             </label>
           </div>
 
           <div className="max-h-[420px] flex-1 divide-y divide-[#E5E5E0] overflow-y-auto lg:max-h-none">
             {shipments.length === 0 ? (
               <div className="px-4 py-12 text-center text-[12px] text-[#71717A]">
-                No shipments in queue. Click <strong className="text-[#111113]">Sync Now</strong>.
+                {t.emptyQueuePrefix}{' '}
+                <strong className="text-[#111113]">{t.emptyQueueAction}</strong>.
               </div>
             ) : (
               shipments.map((item) => {
@@ -498,15 +497,15 @@ export default function ControlTowerPage() {
                       <StatusPill status={item.status} />
                     </div>
                     <div className="flex items-center justify-between gap-2 text-[11px] text-[#52525B]">
-                      <span className="truncate font-medium">{item.brand ?? 'Brand'}</span>
+                      <span className="truncate font-medium">{item.brand ?? t.brandFallback}</span>
                       <span className="font-mono-code shrink-0 text-[10px] text-[#71717A]">
-                        Attempt 1/2
+                        {t.attemptLabel}
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2 text-[11px] text-[#71717A]">
-                      <span className="truncate">{getReasonLabel(item.reason_code)}</span>
+                      <span className="truncate">{getReasonLabel(item.reason_code, language)}</span>
                       <span className="shrink-0 rounded-md border border-[#E5E5E0] bg-[#F7F7F5] px-1.5 py-0.5 text-[10px] font-medium text-[#52525B]">
-                        {getLanguageLabel(item.language)}
+                        {getLanguageLabel(item.language, language)}
                       </span>
                     </div>
                   </button>
@@ -519,7 +518,7 @@ export default function ControlTowerPage() {
         <div className="flex min-h-0 flex-col border-b border-[#E5E5E0] lg:col-span-5 lg:border-r lg:border-b-0">
           {!detail ? (
             <div className="flex flex-1 items-center justify-center p-8 text-center text-[13px] text-[#71717A]">
-              Select a shipment from the queue to view its conversation.
+              {t.selectShipmentPrompt}
             </div>
           ) : (
             <>
@@ -534,7 +533,8 @@ export default function ControlTowerPage() {
                       <StatusPill status={detail.status} />
                     </div>
                     <p className="truncate text-[11px] text-[#71717A]">
-                      {detail.customer_name ?? 'Customer'} · {getLanguageLabel(detail.language)}
+                      {detail.customer_name ?? t.customerFallback} ·{' '}
+                      {getLanguageLabel(detail.language, language)}
                     </p>
                   </div>
                 </div>
@@ -543,26 +543,26 @@ export default function ControlTowerPage() {
                   <button
                     type="button"
                     onClick={() => setShowMaskedChat((v) => !v)}
-                    className={`h-7 cursor-pointer rounded-md border px-2 text-[11px] font-medium transition ${
+                    className={`h-7 cursor-pointer rounded-md border px-2 text-[11px] font-medium whitespace-nowrap transition ${
                       showMaskedChat
                         ? 'border-[#BFDBFE] bg-[#EFF6FF] text-[#1E40AF]'
                         : 'border-[#E5E5E0] bg-white text-[#52525B] hover:text-[#111113]'
                     }`}
                   >
-                    {showMaskedChat ? 'Masked Log: ON' : 'Masked Log'}
+                    {showMaskedChat ? t.maskedLogOn : t.maskedLogOff}
                   </button>
                   <button
                     type="button"
                     onClick={() => void handleToggleTakeover()}
                     disabled={loading}
-                    className={`inline-flex h-7 cursor-pointer items-center gap-1 rounded-md px-2.5 text-[11px] font-medium transition disabled:opacity-50 ${
+                    className={`inline-flex h-7 cursor-pointer items-center gap-1 rounded-md px-2.5 text-[11px] font-medium whitespace-nowrap transition disabled:opacity-50 ${
                       detail.human_takeover
                         ? 'border border-[#FEDF89] bg-[#FFFAEB] text-[#B54708]'
                         : 'bg-[#111113] text-white hover:bg-[#27272A]'
                     }`}
                   >
                     <UserCheck className="h-3 w-3" />
-                    {detail.human_takeover ? 'Release Takeover' : 'Take Over'}
+                    {detail.human_takeover ? t.releaseTakeover : t.takeOver}
                   </button>
                 </div>
               </div>
@@ -570,14 +570,14 @@ export default function ControlTowerPage() {
               <div className="min-h-[260px] flex-1 space-y-2.5 overflow-y-auto bg-[#F7F7F5] p-4">
                 {detail.messages.length === 0 ? (
                   <div className="flex h-full flex-col items-center justify-center gap-3 py-10 text-center">
-                    <p className="text-[13px] text-[#52525B]">No messages yet for this shipment.</p>
+                    <p className="text-[13px] text-[#52525B]">{t.noMessagesYet}</p>
                     <button
                       type="button"
                       onClick={() => void handleStartChat()}
                       disabled={loading}
                       className="cursor-pointer rounded-md bg-[#1D4ED8] px-3.5 py-1.5 text-[12px] font-medium text-white hover:bg-[#1E40AF] disabled:opacity-50"
                     >
-                      Start Outreach Chat
+                      {t.startOutreachChat}
                     </button>
                   </div>
                 ) : (
@@ -600,8 +600,8 @@ export default function ControlTowerPage() {
                           }`}
                         >
                           <p className="mb-0.5 text-[10px] font-semibold tracking-[0.04em] text-[#71717A] uppercase">
-                            {isCustomer ? 'Customer' : isHuman ? 'Ops Human' : 'AI Agent'}
-                            {showMaskedChat ? ' · Masked' : ''}
+                            {isCustomer ? t.roleCustomer : isHuman ? t.roleOpsHuman : t.roleAiAgent}
+                            {showMaskedChat ? t.maskedSuffix : ''}
                           </p>
                           <p className="whitespace-pre-wrap">{body}</p>
                         </div>
@@ -616,7 +616,7 @@ export default function ControlTowerPage() {
                 className="flex items-center gap-2 border-t border-[#E5E5E0] bg-white p-3"
               >
                 <label htmlFor="ops-msg-sender" className="sr-only">
-                  Reply sender role
+                  {t.senderRoleAria}
                 </label>
                 <select
                   id="ops-msg-sender"
@@ -625,11 +625,11 @@ export default function ControlTowerPage() {
                   onChange={(e) => setMessageSender(e.target.value as 'ops_human' | 'customer')}
                   className="h-9 rounded-md border border-[#E5E5E0] bg-[#F7F7F5] px-2 text-[12px] text-[#111113] focus:border-[#1D4ED8] focus:outline-none"
                 >
-                  <option value="ops_human">Ops Human</option>
-                  <option value="customer">Customer</option>
+                  <option value="ops_human">{t.roleOpsHuman}</option>
+                  <option value="customer">{t.roleCustomer}</option>
                 </select>
                 <label htmlFor="ops-msg-input" className="sr-only">
-                  Message text
+                  {t.messageTextAria}
                 </label>
                 <input
                   id="ops-msg-input"
@@ -637,16 +637,16 @@ export default function ControlTowerPage() {
                   type="text"
                   value={messageText}
                   onChange={(e) => setMessageText(e.target.value)}
-                  placeholder="Write a reply..."
+                  placeholder={t.replyPlaceholder}
                   className="h-9 min-w-0 flex-1 rounded-md border border-[#E5E5E0] bg-white px-3 text-[13px] text-[#111113] placeholder-[#A1A1AA] focus:border-[#1D4ED8] focus:outline-none"
                 />
                 <button
                   type="submit"
                   disabled={loading || !messageText.trim()}
-                  className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-md bg-[#1D4ED8] px-3 text-[12px] font-medium text-white hover:bg-[#1E40AF] disabled:opacity-50"
+                  className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-md bg-[#1D4ED8] px-3 text-[12px] font-medium whitespace-nowrap text-white hover:bg-[#1E40AF] disabled:opacity-50"
                 >
                   <Send className="h-3.5 w-3.5" />
-                  Send
+                  {common.send}
                 </button>
               </form>
             </>
@@ -656,14 +656,14 @@ export default function ControlTowerPage() {
         <div className="flex min-h-0 flex-col overflow-y-auto bg-white lg:col-span-4">
           {!detail ? (
             <div className="flex flex-1 items-center justify-center p-8 text-center text-[13px] text-[#71717A]">
-              Shipment metadata and audit timeline appear here.
+              {t.selectMetadataPrompt}
             </div>
           ) : (
             <div className="divide-y divide-[#E5E5E0]">
               <div className="space-y-3 p-4">
                 <div className="flex items-center justify-between gap-2">
                   <p className="font-mono-code text-[10px] font-semibold tracking-[0.08em] text-[#71717A] uppercase">
-                    Shipment Details
+                    {t.shipmentDetails}
                   </p>
                   {detail.conversation_id && (
                     <button
@@ -672,26 +672,26 @@ export default function ControlTowerPage() {
                       disabled={loading}
                       className="cursor-pointer text-[11px] font-medium text-[#1D4ED8] hover:underline disabled:opacity-50"
                     >
-                      Send Reminder
+                      {t.sendReminder}
                     </button>
                   )}
                 </div>
 
                 <div className="grid grid-cols-2 gap-2.5 text-[12px]">
                   <div className="rounded-md border border-[#E5E5E0] bg-[#F7F7F5] px-2.5 py-2">
-                    <p className="text-[10px] text-[#71717A]">Brand</p>
+                    <p className="text-[10px] text-[#71717A]">{t.brand}</p>
                     <p className="font-semibold text-[#111113]">{detail.brand ?? '—'}</p>
                   </div>
                   <div className="rounded-md border border-[#E5E5E0] bg-[#F7F7F5] px-2.5 py-2">
-                    <p className="text-[10px] text-[#71717A]">COD Value</p>
+                    <p className="text-[10px] text-[#71717A]">{t.codValue}</p>
                     <p className="font-mono-code font-semibold text-[#111113]">
-                      {detail.cod_amount ? `₹${detail.cod_amount}` : 'Prepaid'}
+                      {detail.cod_amount ? `₹${detail.cod_amount}` : t.prepaid}
                     </p>
                   </div>
                   <div className="col-span-2 rounded-md border border-[#E5E5E0] bg-[#F7F7F5] px-2.5 py-2">
                     <p className="flex items-center gap-1 text-[10px] text-[#71717A]">
                       <MapPin className="h-3 w-3" />
-                      Delivery Address
+                      {t.deliveryAddress}
                     </p>
                     <p className="mt-0.5 text-[12px] text-[#111113]">
                       {[
@@ -701,11 +701,11 @@ export default function ControlTowerPage() {
                         detail.address.pincode,
                       ]
                         .filter(Boolean)
-                        .join(', ') || 'No address on file'}
+                        .join(', ') || t.noAddress}
                     </p>
                     <div className="mt-1.5 flex items-center gap-2 text-[11px]">
                       <span className="font-mono-code text-[#52525B]">
-                        Phone: {detail.customer_phone_masked ?? '—'}
+                        {t.phoneLabel}: {detail.customer_phone_masked ?? '—'}
                       </span>
                       {typeof detail.address.pincode === 'string' &&
                         detail.address.pincode.length === 6 && (
@@ -723,7 +723,7 @@ export default function ControlTowerPage() {
                     onClick={() => setOverrideOpen((v) => !v)}
                     className="flex w-full cursor-pointer items-center justify-between px-3 py-2 text-[12px] font-medium text-[#111113] hover:bg-[#F7F7F5]"
                   >
-                    <span>Manual Override</span>
+                    <span>{t.manualOverride}</span>
                     <ChevronDown
                       className={`h-3.5 w-3.5 text-[#71717A] transition-transform ${
                         overrideOpen ? 'rotate-180' : ''
@@ -736,7 +736,7 @@ export default function ControlTowerPage() {
                       className="space-y-2 border-t border-[#E5E5E0] bg-[#F7F7F5] p-3"
                     >
                       <label htmlFor="ops-override-action" className="sr-only">
-                        Override action
+                        {t.overrideActionAria}
                       </label>
                       <select
                         id="ops-override-action"
@@ -747,11 +747,11 @@ export default function ControlTowerPage() {
                         }
                         className="h-8 w-full rounded-md border border-[#E5E5E0] bg-white px-2 text-[12px] text-[#111113]"
                       >
-                        <option value="reattempt">Reschedule delivery</option>
-                        <option value="address">Update address</option>
-                        <option value="prepaid">Switch to prepaid</option>
-                        <option value="rto">Confirm RTO</option>
-                        <option value="opt_out">Opt out (STOP)</option>
+                        <option value="reattempt">{t.overrideActions.reattempt}</option>
+                        <option value="address">{t.overrideActions.address}</option>
+                        <option value="prepaid">{t.overrideActions.prepaid}</option>
+                        <option value="rto">{t.overrideActions.rto}</option>
+                        <option value="opt_out">{t.overrideActions.opt_out}</option>
                       </select>
 
                       {actionType === 'reattempt' && (
@@ -763,7 +763,7 @@ export default function ControlTowerPage() {
                             required
                             value={reattemptDate}
                             onChange={(e) => setReattemptDate(e.target.value)}
-                            aria-label="Reattempt date"
+                            aria-label={t.reattemptDateAria}
                             className="h-8 rounded-md border border-[#E5E5E0] bg-white px-2 text-[12px]"
                           />
                           <select
@@ -775,12 +775,12 @@ export default function ControlTowerPage() {
                                 e.target.value as 'morning' | 'afternoon' | 'evening',
                               )
                             }
-                            aria-label="Reattempt slot"
+                            aria-label={t.reattemptSlotAria}
                             className="h-8 rounded-md border border-[#E5E5E0] bg-white px-2 text-[12px]"
                           >
-                            <option value="morning">Morning</option>
-                            <option value="afternoon">Afternoon</option>
-                            <option value="evening">Evening</option>
+                            <option value="morning">{t.slots.morning}</option>
+                            <option value="afternoon">{t.slots.afternoon}</option>
+                            <option value="evening">{t.slots.evening}</option>
                           </select>
                           <input
                             id="ops-reattempt-note"
@@ -788,7 +788,7 @@ export default function ControlTowerPage() {
                             type="text"
                             value={note}
                             onChange={(e) => setNote(e.target.value)}
-                            placeholder="Courier note (optional)"
+                            placeholder={t.courierNotePlaceholder}
                             className="col-span-2 h-8 rounded-md border border-[#E5E5E0] bg-white px-2 text-[12px]"
                           />
                         </div>
@@ -803,7 +803,7 @@ export default function ControlTowerPage() {
                             required
                             value={line1}
                             onChange={(e) => setLine1(e.target.value)}
-                            placeholder="Flat / Street"
+                            placeholder={t.flatStreetPlaceholder}
                             className="col-span-2 h-8 rounded-md border border-[#E5E5E0] bg-white px-2 text-[12px]"
                           />
                           <input
@@ -813,7 +813,7 @@ export default function ControlTowerPage() {
                             required
                             value={landmark}
                             onChange={(e) => setLandmark(e.target.value)}
-                            placeholder="Landmark"
+                            placeholder={t.landmarkPlaceholder}
                             className="h-8 rounded-md border border-[#E5E5E0] bg-white px-2 text-[12px]"
                           />
                           <input
@@ -823,7 +823,7 @@ export default function ControlTowerPage() {
                             required
                             value={city}
                             onChange={(e) => setCity(e.target.value)}
-                            placeholder="City"
+                            placeholder={t.cityPlaceholder}
                             className="h-8 rounded-md border border-[#E5E5E0] bg-white px-2 text-[12px]"
                           />
                           <input
@@ -833,7 +833,7 @@ export default function ControlTowerPage() {
                             required
                             value={pincode}
                             onChange={(e) => setPincode(e.target.value)}
-                            placeholder="6-digit pincode"
+                            placeholder={t.pincodePlaceholder}
                             className="font-mono-code col-span-2 h-8 rounded-md border border-[#E5E5E0] bg-white px-2 text-[12px]"
                           />
                         </div>
@@ -845,11 +845,11 @@ export default function ControlTowerPage() {
                           name="rto_reason"
                           value={rtoReason}
                           onChange={(e) => setRtoReason(e.target.value)}
-                          aria-label="RTO reason"
+                          aria-label={t.rtoReasonAria}
                           className="h-8 w-full rounded-md border border-[#E5E5E0] bg-white px-2 text-[12px]"
                         >
-                          <option value="customer_refused">Customer refused</option>
-                          <option value="not_ordered">Not ordered</option>
+                          <option value="customer_refused">{t.rtoCustomerRefused}</option>
+                          <option value="not_ordered">{t.rtoNotOrdered}</option>
                         </select>
                       )}
 
@@ -859,7 +859,7 @@ export default function ControlTowerPage() {
                         type="text"
                         value={overrideReason}
                         onChange={(e) => setOverrideReason(e.target.value)}
-                        placeholder="Override reason (optional)"
+                        placeholder={t.overrideReasonPlaceholder}
                         className="h-8 w-full rounded-md border border-[#E5E5E0] bg-white px-2 text-[12px]"
                       />
                       <button
@@ -867,7 +867,7 @@ export default function ControlTowerPage() {
                         disabled={loading}
                         className="h-8 w-full cursor-pointer rounded-md bg-[#111113] text-[12px] font-medium text-white hover:bg-[#27272A] disabled:opacity-50"
                       >
-                        Apply Override
+                        {t.applyOverride}
                       </button>
                     </form>
                   )}
@@ -877,7 +877,7 @@ export default function ControlTowerPage() {
               <div className="space-y-3 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="font-mono-code text-[10px] font-semibold tracking-[0.08em] text-[#71717A] uppercase">
-                    Audit Trail ({detail.local_events.length})
+                    {t.auditTrail(detail.local_events.length)}
                   </p>
                   <div className="flex items-center gap-1.5">
                     <button
@@ -885,7 +885,7 @@ export default function ControlTowerPage() {
                       onClick={() => setShowJson((v) => !v)}
                       className="cursor-pointer rounded-md border border-[#E5E5E0] bg-white px-2 py-0.5 text-[10px] font-medium text-[#52525B] hover:text-[#111113]"
                     >
-                      {showJson ? 'Hide JSON' : 'Show JSON'}
+                      {showJson ? t.hideJson : t.showJson}
                     </button>
                     <button
                       type="button"
@@ -893,10 +893,37 @@ export default function ControlTowerPage() {
                       onClick={() => void loadDetail(detail.awb, true)}
                       className="cursor-pointer rounded-md border border-[#BFDBFE] bg-[#EFF6FF] px-2 py-0.5 text-[10px] font-semibold text-[#1E40AF] hover:bg-[#DBEAFE] disabled:opacity-50"
                     >
-                      {verifyingTms ? 'Checking...' : 'Verify in TMS'}
+                      {verifyingTms ? common.checking : t.verifyInTms}
                     </button>
                   </div>
                 </div>
+
+                {detail.tms_timeline !== null && (
+                  <div className="space-y-2 rounded-md border border-[#ABEFC6] bg-[#ECFDF3] p-3">
+                    <div className="flex items-center justify-between">
+                      <p className="text-[11px] font-semibold text-[#067647]">
+                        {t.liveTmsVerification}
+                      </p>
+                      <span className="font-mono-code text-[10px] text-[#067647]">
+                        {t.eventsCount(detail.tms_timeline.length)}
+                      </span>
+                    </div>
+                    {detail.tms_timeline.length === 0 ? (
+                      <p className="text-[11px] text-[#067647]">{t.noTmsEvents}</p>
+                    ) : (
+                      <div className="space-y-1.5">
+                        {detail.tms_timeline.map((entry, idx) => (
+                          <pre
+                            key={idx}
+                            className="font-mono-code max-h-24 overflow-auto rounded-md border border-[#ABEFC6] bg-white p-2 text-[10px] text-[#111113]"
+                          >
+                            {JSON.stringify(entry, null, 2)}
+                          </pre>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 <div className="relative space-y-2.5 border-l border-[#E5E5E0] pl-4">
                   {detail.local_events.map((ev) => (
@@ -904,7 +931,7 @@ export default function ControlTowerPage() {
                       <span className="absolute top-1.5 -left-[21px] h-2 w-2 rounded-full border-2 border-white bg-[#1D4ED8]" />
                       <div className="flex items-baseline justify-between gap-2">
                         <p className="text-[12px] font-medium text-[#111113]">
-                          {getEventLabel(ev.event_type)}
+                          {getEventLabel(ev.event_type, language)}
                         </p>
                         <span className="font-mono-code shrink-0 text-[10px] text-[#71717A]">
                           {new Date(ev.occurred_at).toLocaleTimeString()}
@@ -928,35 +955,6 @@ export default function ControlTowerPage() {
                     </div>
                   ))}
                 </div>
-
-                {detail.tms_timeline !== null && (
-                  <div className="space-y-2 rounded-md border border-[#ABEFC6] bg-[#ECFDF3] p-3">
-                    <div className="flex items-center justify-between">
-                      <p className="text-[11px] font-semibold text-[#067647]">
-                        Live TMS Verification
-                      </p>
-                      <span className="font-mono-code text-[10px] text-[#067647]">
-                        {detail.tms_timeline.length} events
-                      </span>
-                    </div>
-                    {detail.tms_timeline.length === 0 ? (
-                      <p className="text-[11px] text-[#067647]">
-                        No events returned by the TMS yet.
-                      </p>
-                    ) : (
-                      <div className="space-y-1.5">
-                        {detail.tms_timeline.map((entry, idx) => (
-                          <pre
-                            key={idx}
-                            className="font-mono-code max-h-24 overflow-auto rounded-md border border-[#ABEFC6] bg-white p-2 text-[10px] text-[#111113]"
-                          >
-                            {JSON.stringify(entry, null, 2)}
-                          </pre>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
               </div>
             </div>
           )}

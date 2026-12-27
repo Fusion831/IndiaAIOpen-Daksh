@@ -3,6 +3,8 @@ import { Link, useNavigate } from 'react-router-dom'
 import { ArrowRight, Check, Copy } from 'lucide-react'
 import PublicNavbar from '../components/PublicNavbar'
 import { useAuth } from '../context/useAuth'
+import { useLanguage } from '../context/useLanguage'
+import { UI_STRINGS } from '../i18n'
 import type { UserRole } from '../types'
 
 const DEMO_EMAIL = 'judge@dellivery.in'
@@ -11,6 +13,8 @@ const DEMO_PASSWORD = 'Dellivery2026!'
 export default function LoginPage() {
   const navigate = useNavigate()
   const { user, login, register } = useAuth()
+  const { language } = useLanguage()
+  const t = UI_STRINGS[language].login
   const [tab, setTab] = useState<'login' | 'register'>('login')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -43,12 +47,12 @@ export default function LoginPage() {
       }
       navigate('/workspace')
     } catch (err) {
-      let msg = err instanceof Error ? err.message : 'Authentication failed'
+      let msg = err instanceof Error ? err.message : t.authFailedFallback
       try {
         const parsed = JSON.parse(msg) as { detail?: string }
         if (parsed.detail) msg = parsed.detail
       } catch {
-        msg = err instanceof Error ? err.message : 'Authentication failed'
+        msg = err instanceof Error ? err.message : t.authFailedFallback
       }
       setError(msg)
     } finally {
@@ -66,7 +70,7 @@ export default function LoginPage() {
       await login({ email: DEMO_EMAIL, password: DEMO_PASSWORD })
       navigate('/workspace')
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Demo sign-in failed')
+      setError(err instanceof Error ? err.message : t.demoSignInFailedFallback)
     } finally {
       setBusy(false)
     }
@@ -80,12 +84,9 @@ export default function LoginPage() {
         <div className="page-enter w-full max-w-[420px]">
           <div className="mb-6 text-center">
             <h1 className="font-display text-[24px] font-bold tracking-[-0.025em] text-[#111113]">
-              Sign in to Dellivery NDR Ops
+              {t.heading}
             </h1>
-            <p className="mt-1.5 text-[13px] text-[#52525B]">
-              Access your operations workspace, live customer chat simulator, and resolved ticket
-              archive.
-            </p>
+            <p className="mt-1.5 text-[13px] text-[#52525B]">{t.subheading}</p>
           </div>
 
           <div className="overflow-hidden rounded-lg border border-[#E5E5E0] bg-white">
@@ -93,10 +94,10 @@ export default function LoginPage() {
               {user && (
                 <div className="mb-4 flex items-center justify-between gap-2 rounded-md border border-[#ABEFC6] bg-[#ECFDF3] px-3 py-2 text-[12px] text-[#067647]">
                   <span className="truncate">
-                    Signed in as <strong>{user.full_name}</strong>
+                    {t.signedInAs} <strong>{user.full_name}</strong>
                   </span>
                   <Link to="/workspace" className="shrink-0 font-semibold underline">
-                    Continue
+                    {t.continueLink}
                   </Link>
                 </div>
               )}
@@ -114,7 +115,7 @@ export default function LoginPage() {
                       : 'text-[#52525B] hover:text-[#111113]'
                   }`}
                 >
-                  Sign In
+                  {t.signInTab}
                 </button>
                 <button
                   type="button"
@@ -128,7 +129,7 @@ export default function LoginPage() {
                       : 'text-[#52525B] hover:text-[#111113]'
                   }`}
                 >
-                  Create Account
+                  {t.createAccountTab}
                 </button>
               </div>
 
@@ -146,7 +147,7 @@ export default function LoginPage() {
                         htmlFor="auth-full-name"
                         className="mb-1 block text-[12px] font-medium text-[#111113]"
                       >
-                        Full name
+                        {t.fullNameLabel}
                       </label>
                       <input
                         id="auth-full-name"
@@ -156,7 +157,7 @@ export default function LoginPage() {
                         required
                         value={fullName}
                         onChange={(e) => setFullName(e.target.value)}
-                        placeholder="Priya Menon"
+                        placeholder={t.fullNamePlaceholder}
                         className="h-9 w-full rounded-md border border-[#E5E5E0] bg-white px-3 text-[13px] text-[#111113] placeholder-[#A1A1AA] focus:border-[#1D4ED8] focus:ring-2 focus:ring-[#DBEAFE] focus:outline-none"
                       />
                     </div>
@@ -165,7 +166,7 @@ export default function LoginPage() {
                         htmlFor="auth-role"
                         className="mb-1 block text-[12px] font-medium text-[#111113]"
                       >
-                        Role
+                        {t.roleLabel}
                       </label>
                       <select
                         id="auth-role"
@@ -174,9 +175,9 @@ export default function LoginPage() {
                         onChange={(e) => setRole(e.target.value as UserRole)}
                         className="h-9 w-full rounded-md border border-[#E5E5E0] bg-white px-3 text-[13px] text-[#111113] focus:border-[#1D4ED8] focus:ring-2 focus:ring-[#DBEAFE] focus:outline-none"
                       >
-                        <option value="judge">Reviewer / Evaluator</option>
-                        <option value="ops_lead">Operations Lead</option>
-                        <option value="customer">Brand Manager</option>
+                        <option value="judge">{t.roles.judge}</option>
+                        <option value="ops_lead">{t.roles.ops_lead}</option>
+                        <option value="customer">{t.roles.customer}</option>
                       </select>
                     </div>
                   </>
@@ -187,7 +188,7 @@ export default function LoginPage() {
                     htmlFor="auth-email"
                     className="mb-1 block text-[12px] font-medium text-[#111113]"
                   >
-                    Email address
+                    {t.emailLabel}
                   </label>
                   <input
                     id="auth-email"
@@ -197,7 +198,7 @@ export default function LoginPage() {
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="name@company.com"
+                    placeholder={t.emailPlaceholder}
                     className="h-9 w-full rounded-md border border-[#E5E5E0] bg-white px-3 text-[13px] text-[#111113] placeholder-[#A1A1AA] focus:border-[#1D4ED8] focus:ring-2 focus:ring-[#DBEAFE] focus:outline-none"
                   />
                 </div>
@@ -207,7 +208,7 @@ export default function LoginPage() {
                     htmlFor="auth-password"
                     className="mb-1 block text-[12px] font-medium text-[#111113]"
                   >
-                    Password
+                    {t.passwordLabel}
                   </label>
                   <input
                     id="auth-password"
@@ -218,7 +219,9 @@ export default function LoginPage() {
                     minLength={tab === 'register' ? 6 : 1}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder={tab === 'register' ? 'Minimum 6 characters' : 'Enter password'}
+                    placeholder={
+                      tab === 'register' ? t.passwordPlaceholderNew : t.passwordPlaceholderLogin
+                    }
                     className="h-9 w-full rounded-md border border-[#E5E5E0] bg-white px-3 text-[13px] text-[#111113] placeholder-[#A1A1AA] focus:border-[#1D4ED8] focus:ring-2 focus:ring-[#DBEAFE] focus:outline-none"
                   />
                 </div>
@@ -228,11 +231,7 @@ export default function LoginPage() {
                   disabled={busy}
                   className="flex h-9 w-full cursor-pointer items-center justify-center gap-2 rounded-md bg-[#1D4ED8] px-4 text-[13px] font-semibold text-white transition hover:bg-[#1E40AF] disabled:opacity-50"
                 >
-                  {busy
-                    ? 'Signing in...'
-                    : tab === 'login'
-                      ? 'Sign in to Control Desk'
-                      : 'Create Account'}
+                  {busy ? t.signingIn : tab === 'login' ? t.signInBtn : t.createAccountBtn}
                   <ArrowRight className="h-4 w-4" />
                 </button>
               </form>
@@ -240,19 +239,19 @@ export default function LoginPage() {
 
             <div className="border-t border-[#E5E5E0] bg-[#F7F7F5] px-6 py-4">
               <div className="flex items-center justify-between gap-2 text-[11px]">
-                <span className="font-semibold text-[#52525B]">Demo operator account</span>
+                <span className="font-semibold text-[#52525B]">{t.demoAccountTitle}</span>
                 <button
                   type="button"
                   disabled={busy}
                   onClick={() => void handleDemoSignIn()}
                   className="cursor-pointer font-semibold text-[#1D4ED8] hover:underline disabled:opacity-50"
                 >
-                  One-click sign in
+                  {t.oneClickSignIn}
                 </button>
               </div>
               <div className="mt-2 grid gap-1.5 text-[11px]">
                 <div className="flex items-center justify-between rounded-md border border-[#E5E5E0] bg-white px-2.5 py-1.5">
-                  <span className="text-[#71717A]">Email</span>
+                  <span className="text-[#71717A]">{t.emailLabel}</span>
                   <button
                     type="button"
                     onClick={() => copyText('email', DEMO_EMAIL)}
@@ -267,7 +266,7 @@ export default function LoginPage() {
                   </button>
                 </div>
                 <div className="flex items-center justify-between rounded-md border border-[#E5E5E0] bg-white px-2.5 py-1.5">
-                  <span className="text-[#71717A]">Password</span>
+                  <span className="text-[#71717A]">{t.passwordLabel}</span>
                   <button
                     type="button"
                     onClick={() => copyText('password', DEMO_PASSWORD)}
@@ -290,7 +289,7 @@ export default function LoginPage() {
               to="/workspace"
               className="font-medium text-[#52525B] underline decoration-[#D4D4CE] underline-offset-4 hover:text-[#111113]"
             >
-              Continue as guest to choose a workspace →
+              {t.guestLink}
             </Link>
           </p>
         </div>

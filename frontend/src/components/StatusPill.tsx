@@ -1,3 +1,4 @@
+import { useLanguage } from '../context/useLanguage'
 import { getStatusDisplay, type ToneDot } from '../labels'
 
 const PILL_STYLES: Record<ToneDot, string> = {
@@ -14,7 +15,8 @@ interface StatusPillProps {
 }
 
 export default function StatusPill({ status, customLabel }: StatusPillProps) {
-  const display = getStatusDisplay(status)
+  const { language } = useLanguage()
+  const display = getStatusDisplay(status, language)
   return (
     <span
       className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap ${PILL_STYLES[display.tone]}`}

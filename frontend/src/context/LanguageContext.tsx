@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import type { LanguageCode } from '../types'
 import { LanguageContext } from './useLanguage'
 
@@ -19,6 +19,10 @@ function readStoredLanguage(): LanguageCode {
 
 export function LanguageProvider({ children }: { children: ReactNode }) {
   const [language, setLanguageState] = useState<LanguageCode>(readStoredLanguage)
+
+  useEffect(() => {
+    document.documentElement.lang = language === 'hinglish' ? 'en-IN' : language
+  }, [language])
 
   const setLanguage = (lang: LanguageCode) => {
     setLanguageState(lang)
