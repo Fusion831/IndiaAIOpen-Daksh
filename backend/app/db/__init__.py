@@ -1,4 +1,5 @@
 from app.db.models import (
+    AppUser,
     BrandConfig,
     Conversation,
     ConversationMessage,
@@ -8,10 +9,12 @@ from app.db.models import (
     Shipment,
     ShipmentEvent,
     TMSWriteOperation,
+    UserSession,
 )
 from app.db.session import Base, SessionLocal, check_db_connection, engine, get_db
 
 __all__ = [
+    "AppUser",
     "Base",
     "BrandConfig",
     "Conversation",
@@ -23,6 +26,7 @@ __all__ = [
     "Shipment",
     "ShipmentEvent",
     "TMSWriteOperation",
+    "UserSession",
     "check_db_connection",
     "engine",
     "get_db",

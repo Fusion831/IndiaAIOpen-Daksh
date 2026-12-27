@@ -1,14 +1,21 @@
 import { useEffect, useState } from 'react'
-import { NavLink, Outlet, useLocation } from 'react-router-dom'
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import {
   CheckCircle2,
   ExternalLink,
   Gauge,
+  KeyRound,
   LayoutDashboard,
+  LogOut,
   MessageSquare,
+  ScrollText,
+  ShieldCheck,
   SlidersHorizontal,
+  User,
+  Wrench,
 } from 'lucide-react'
 import { calibrateLlmQuota, fetchHealth, fetchLlmQuota, fetchResolvedTickets } from '../api'
+import { useAuth } from '../context/useAuth'
 import LanguageSwitcher from './LanguageSwitcher'
 import type { HealthResponse, LLMQuotaStatus } from '../types'
 
@@ -25,6 +32,12 @@ function pageMeta(pathname: string): { title: string; subtitle: string } {
       subtitle: 'Browse every completed conversation and delivery result',
     }
   }
+  if (pathname.startsWith('/audit')) {
+    return {
+      title: 'Audit Trail',
+      subtitle: 'Append-only event log, idempotency keys & masked payloads',
+    }
+  }
   if (pathname.startsWith('/brands')) {
     return {
       title: 'Brand Rules',
@@ -39,6 +52,7 @@ function pageMeta(pathname: string): { title: string; subtitle: string } {
 
 export default function AppShell() {
   const location = useLocation()
+  const { user, logout } = useAuth()
   const [health, setHealth] = useState<HealthResponse | null>(null)
   const [quota, setQuota] = useState<LLMQuotaStatus | null>(null)
   const [ticketCount, setTicketCount] = useState<number | null>(null)
@@ -95,7 +109,10 @@ export default function AppShell() {
   return (
     <div className="flex min-h-screen bg-[#0A0B0E] text-[#F3F4F6]">
       <aside className="hidden w-[228px] shrink-0 flex-col border-r border-[#232730] bg-[#101216] lg:flex">
-        <div className="flex items-center gap-2.5 border-b border-[#232730] px-4 py-4">
+        <Link
+          to="/"
+          className="flex items-center gap-2.5 border-b border-[#232730] px-4 py-4 transition hover:bg-[#15181E]/60"
+        >
           <span className="font-display flex h-7 w-7 items-center justify-center rounded-[7px] bg-[#F3F4F6] text-[13px] font-bold text-[#0A0B0E]">
             D
           </span>
@@ -105,13 +122,13 @@ export default function AppShell() {
             </p>
             <p className="truncate text-[11px] text-[#7D8596]">NDR Control Desk</p>
           </div>
-        </div>
+        </Link>
 
         <nav className="flex-1 space-y-1 p-3">
           <p className="mb-1.5 px-2.5 text-[10px] font-semibold tracking-[0.08em] text-[#7D8596] uppercase">
             Workspace
           </p>
-          <NavLink to="/" end className={navClass}>
+          <NavLink to="/ops" className={navClass}>
             {({ isActive }) => (
               <>
                 {isActive && (
@@ -142,6 +159,19 @@ export default function AppShell() {
               </>
             )}
           </NavLink>
+          <NavLink to="/audit" className={navClass}>
+            {({ isActive }) => (
+              <>
+                {isActive && (
+                  <span className="absolute top-1.5 bottom-1.5 left-0 w-[2px] rounded-r-full bg-[#F3F4F6]" />
+                )}
+                <span className="flex items-center gap-2.5">
+                  <ScrollText className="h-4 w-4 opacity-75" />
+                  Audit Trail
+                </span>
+              </>
+            )}
+          </NavLink>
           <NavLink to="/brands" className={navClass}>
             {({ isActive }) => (
               <>
@@ -156,13 +186,25 @@ export default function AppShell() {
             )}
           </NavLink>
 
-          <div className="pt-4">
+          <div className="space-y-1 pt-4">
             <p className="mb-1.5 px-2.5 text-[10px] font-semibold tracking-[0.08em] text-[#7D8596] uppercase">
-              Customer Portal
+              Explore & Setup
             </p>
+            <NavLink to="/benchmarks" className={navClass}>
+              <span className="flex items-center gap-2.5">
+                <ShieldCheck className="h-4 w-4 text-[#6EE7B7]" />
+                Safety & M6 Lab
+              </span>
+            </NavLink>
+            <NavLink to="/setup" className={navClass}>
+              <span className="flex items-center gap-2.5">
+                <Wrench className="h-4 w-4 opacity-75" />
+                Setup & GitHub
+              </span>
+            </NavLink>
             <NavLink
               to="/chat"
-              className="flex items-center justify-between rounded-[8px] border border-[#232730] bg-[#15181E] px-2.5 py-2 text-[12px] font-medium text-[#E5E7EB] transition hover:border-[#3A404D] hover:bg-[#1C2028]"
+              className="mt-1.5 flex items-center justify-between rounded-[8px] border border-[#232730] bg-[#15181E] px-2.5 py-2 text-[12px] font-medium text-[#E5E7EB] transition hover:border-[#3A404D] hover:bg-[#1C2028]"
             >
               <span className="flex items-center gap-2">
                 <MessageSquare className="h-3.5 w-3.5 text-[#6EE7B7]" />
@@ -173,7 +215,31 @@ export default function AppShell() {
           </div>
         </nav>
 
-        <div className="border-t border-[#232730] p-3">
+        <div className="space-y-2 border-t border-[#232730] p-3">
+          {user ? (
+            <div className="flex items-center justify-between gap-2 rounded-[10px] border border-[#232730] bg-[#15181E] px-3 py-2 text-[11px]">
+              <span className="flex min-w-0 items-center gap-1.5 text-[#E5E7EB]">
+                <User className="h-3.5 w-3.5 shrink-0 text-[#6EE7B7]" />
+                <span className="truncate">{user.full_name}</span>
+              </span>
+              <button
+                type="button"
+                aria-label="Sign out"
+                onClick={() => void logout()}
+                className="cursor-pointer text-[#7D8596] hover:text-[#F3F4F6]"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          ) : (
+            <Link
+              to="/login"
+              className="flex items-center justify-center gap-1.5 rounded-[10px] border border-[#232730] bg-[#15181E] px-3 py-2 text-[12px] font-medium text-[#E5E7EB] transition hover:border-[#3A404D]"
+            >
+              <KeyRound className="h-3.5 w-3.5 text-[#6EE7B7]" />
+              Sign In
+            </Link>
+          )}
           <div className="rounded-[10px] border border-[#232730] bg-[#15181E] p-3">
             <div className="flex items-center justify-between text-[11px]">
               <span className="text-[#9CA3AF]">System</span>
@@ -226,15 +292,14 @@ export default function AppShell() {
           <div className="flex min-w-0 items-center gap-3">
             <div className="flex items-center gap-1 rounded-[8px] border border-[#232730] bg-[#101216] p-0.5 lg:hidden">
               <NavLink
-                to="/"
-                end
+                to="/ops"
                 className={({ isActive }) =>
                   `rounded-[6px] px-2 py-1 text-[11px] font-medium ${
                     isActive ? 'bg-[#F3F4F6] text-[#0A0B0E]' : 'text-[#9CA3AF]'
                   }`
                 }
               >
-                Home
+                Ops
               </NavLink>
               <NavLink
                 to="/resolved-tickets"
@@ -245,6 +310,16 @@ export default function AppShell() {
                 }
               >
                 Resolved
+              </NavLink>
+              <NavLink
+                to="/audit"
+                className={({ isActive }) =>
+                  `rounded-[6px] px-2 py-1 text-[11px] font-medium ${
+                    isActive ? 'bg-[#F3F4F6] text-[#0A0B0E]' : 'text-[#9CA3AF]'
+                  }`
+                }
+              >
+                Audit
               </NavLink>
               <NavLink
                 to="/brands"

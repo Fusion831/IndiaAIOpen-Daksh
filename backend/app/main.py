@@ -11,7 +11,7 @@ from app.agent.quota import LLMQuotaTracker
 from app.agent.safety import install_pii_log_filter
 from app.config import Settings, settings
 from app.db.session import SessionLocal, check_db_connection
-from app.routers import customer, eval_hooks, ops, shipments
+from app.routers import auth, customer, eval_hooks, ops, shipments
 from app.services.writeback import WriteBackService
 from app.tms.client import TMSClient
 
@@ -88,6 +88,7 @@ def create_app(app_settings: Settings | None = None) -> FastAPI:
         }
         return JSONResponse(status_code=200 if db_ok else 503, content=payload)
 
+    fastapi_app.include_router(auth.router)
     fastapi_app.include_router(shipments.router)
     fastapi_app.include_router(customer.router)
     fastapi_app.include_router(ops.ops_router)

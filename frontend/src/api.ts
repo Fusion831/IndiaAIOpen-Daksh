@@ -1,12 +1,16 @@
 import type {
+  AuthResponse,
+  AuthUser,
   BrandConfigUpdate,
   BrandPolicy,
   CustomerConversationState,
   CustomerProfile,
   CustomerProfilePayload,
   CustomerStartRequest,
+  GlobalAuditEventsResponse,
   HealthResponse,
   LLMQuotaStatus,
+  LoginPayload,
   ManualActionPayload,
   OpsMetrics,
   OpsScope,
@@ -14,14 +18,16 @@ import type {
   OpsShipmentsResponse,
   PincodeCatalogResponse,
   PincodeCheckResponse,
+  RegisterPayload,
   ResolvedTicketDetail,
   ResolvedTicketFilters,
   ResolvedTicketsResponse,
+  SafetyPreviewResponse,
   ShipmentFilters,
   WriteBackResult,
 } from './types'
 
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '')
+export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '')
 
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   if (!API_BASE_URL) {
@@ -255,5 +261,80 @@ export function sendCustomerPortalReminder(awb: string): Promise<CustomerConvers
   return requestJson<CustomerConversationState>(
     `/api/customer/conversations/${encodeURIComponent(awb)}/reminder`,
     { method: 'POST' },
+  )
+}
+
+export function registerUser(payload: RegisterPayload): Promise<AuthResponse> {
+  return requestJson<AuthResponse>('/api/auth/register', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function loginUser(payload: LoginPayload): Promise<AuthResponse> {
+  return requestJson<AuthResponse>('/api/auth/login', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function fetchCurrentUser(token: string): Promise<{ user: AuthUser }> {
+  return requestJson<{ user: AuthUser }>('/api/auth/me', {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+}
+
+export function logoutUser(token: string): Promise<{ ok: boolean }> {
+  return requestJson<{ ok: boolean }>('/api/auth/logout', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+  })
+}
+
+export function previewSafety(text: string): Promise<SafetyPreviewResponse> {
+  return requestJson<SafetyPreviewResponse>('/api/ops/safety/preview', {
+    method: 'POST',
+    body: JSON.stringify({ text }),
+  })
+}
+
+export function fetchAuditEvents(filters: {
+  awb?: string
+  event_type?: string
+  actor?: string
+  limit?: number
+} = {}): Promise<GlobalAuditEventsResponse> {
+  const params = new URLSearchParams()
+  if (filters.awb) params.set('awb', filters.awb)
+  if (filters.event_type) params.set('event_type', filters.event_type)
+  if (filters.actor) params.set('actor', filters.actor)
+  if (filters.limit) params.set('limit', String(filters.limit))
+  const query = params.toString()
+  return requestJson<GlobalAuditEventsResponse>(`/api/ops/events${query ? `?${query}` : ''}`)
+}
+
+export function evalStartConversation(
+  awb: string,
+  tmsApiKey: string,
+): Promise<{ conversation_id: string; messages: { text: string }[] }> {
+  return requestJson<{ conversation_id: string; messages: { text: string }[] }>(
+    '/api/eval/conversations',
+    {
+      method: 'POST',
+      body: JSON.stringify({ awb, tms_api_key: tmsApiKey }),
+    },
+  )
+}
+
+export function evalSendMessage(
+  conversationId: string,
+  text: string,
+): Promise<{ messages: { text: string }[] }> {
+  return requestJson<{ messages: { text: string }[] }>(
+    `/api/eval/conversations/${encodeURIComponent(conversationId)}/messages`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ text }),
+    },
   )
 }

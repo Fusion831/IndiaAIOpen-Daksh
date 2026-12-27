@@ -539,7 +539,7 @@ export default function CustomerPortalPage() {
   return (
     <div className="min-h-screen bg-[#0A0B0E] text-[#F3F4F6]">
       <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-b border-[#232730] bg-[#0A0B0E]/90 px-5 py-3 backdrop-blur-md">
-        <div className="flex items-center gap-2.5">
+        <Link to="/" className="flex items-center gap-2.5">
           <span className="font-display flex h-8 w-8 items-center justify-center rounded-[8px] bg-[#F3F4F6] text-[13px] font-bold text-[#0A0B0E]">
             D
           </span>
@@ -549,7 +549,7 @@ export default function CustomerPortalPage() {
             </p>
             <p className="text-[11px] text-[#7D8596]">{t.portalSubtitle}</p>
           </div>
-        </div>
+        </Link>
 
         <div className="flex flex-wrap items-center gap-2.5">
           <LanguageSwitcher compact />
@@ -562,7 +562,7 @@ export default function CustomerPortalPage() {
             </span>
           )}
           <Link
-            to="/"
+            to="/ops"
             className="inline-flex items-center gap-1.5 rounded-[8px] border border-[#232730] bg-[#15181E] px-3 py-1.5 text-[12px] font-medium text-[#E5E7EB] transition hover:border-[#3A404D] hover:text-white"
           >
             {t.opsLink}
@@ -1230,7 +1230,7 @@ export default function CustomerPortalPage() {
                       {t.recentChats}
                     </p>
                     <Link
-                      to="/"
+                      to="/ops"
                       target="_blank"
                       className="inline-flex items-center gap-1 text-[11px] text-[#6EE7B7] hover:underline"
                     >

@@ -79,7 +79,7 @@ export default function ResolvedTicketsPage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <Link
-            to="/"
+            to="/ops"
             className="mb-2 inline-flex items-center gap-1.5 text-[12px] font-medium text-[#9CA3AF] transition hover:text-[#F3F4F6]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />

@@ -60,6 +60,7 @@ export interface OpsMessageItem {
   id: string
   role: 'customer' | 'agent' | 'ops_human' | 'system'
   content: string
+  masked_content: string
   created_at: string
 }
 
@@ -335,4 +336,59 @@ export interface CustomerConversationState {
   resumed_existing: boolean
   messages: CustomerMessageItem[]
   replies: string[]
+}
+
+export type UserRole = 'judge' | 'ops_lead' | 'customer'
+
+export interface AuthUser {
+  id: string
+  email: string
+  full_name: string
+  role: UserRole
+  created_at: string
+  last_login_at: string | null
+}
+
+export interface AuthResponse {
+  token: string
+  user: AuthUser
+}
+
+export interface RegisterPayload {
+  email: string
+  password: string
+  full_name: string
+  role: UserRole
+}
+
+export interface LoginPayload {
+  email: string
+  password: string
+}
+
+export interface SafetyPreviewResponse {
+  original: string
+  masked: string
+  pii_detected: boolean
+  redactions: string[]
+  opt_out_triggered: boolean
+  prohibited_promise: boolean
+  detected_language: LanguageCode
+}
+
+export interface GlobalAuditEventItem {
+  id: string
+  awb: string
+  event_type: string
+  actor: string
+  idempotency_key: string | null
+  payload: Record<string, unknown>
+  occurred_at: string
+}
+
+export interface GlobalAuditEventsResponse {
+  items: GlobalAuditEventItem[]
+  total: number
+  event_types: string[]
+  actors: string[]
 }

@@ -5,7 +5,7 @@ from app.agent.schemas import LanguageCode
 
 BEARER_PATTERN = re.compile(r"\bBearer\s+[A-Za-z0-9._\-]{8,}", re.IGNORECASE)
 EMAIL_PATTERN = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
-LONG_ID_PATTERN = re.compile(r"(?<!\d)(?:\d[ -]?){12,16}(?!\d)")
+LONG_ID_PATTERN = re.compile(r"(?<!\d)\d(?:[ -]?\d){11,15}(?!\d)")
 PHONE_PATTERN = re.compile(r"(?<!\d)(?:\+?91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}(?!\d)")
 CLAUSE_SPLIT_PATTERN = re.compile(
     r"[.!?\n।;]+|\b(?:but|however|lekin|par|magar)\b|लेकिन|पर|ஆனால்",
@@ -85,8 +85,8 @@ NEGATION_WORDS = (
 def mask_pii(text: str) -> str:
     masked = BEARER_PATTERN.sub("Bearer [REDACTED]", text)
     masked = EMAIL_PATTERN.sub("[EMAIL]", masked)
-    masked = LONG_ID_PATTERN.sub("[ID]", masked)
-    return PHONE_PATTERN.sub("[PHONE]", masked)
+    masked = PHONE_PATTERN.sub("[PHONE]", masked)
+    return LONG_ID_PATTERN.sub("[ID]", masked)
 
 
 FALSE_CONFIRMATION_PATTERNS: tuple[re.Pattern[str], ...] = (

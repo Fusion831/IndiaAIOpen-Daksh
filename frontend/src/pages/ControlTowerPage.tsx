@@ -63,6 +63,7 @@ export default function ControlTowerPage() {
   const [detail, setDetail] = useState<OpsShipmentDetail | null>(null)
   const [activeTab, setActiveTab] = useState<DetailTab>('chat')
   const [showTechDetails, setShowTechDetails] = useState(false)
+  const [showMaskedChat, setShowMaskedChat] = useState(false)
   const [verifyingTms, setVerifyingTms] = useState(false)
   const [loading, setLoading] = useState(false)
   const [banner, setBanner] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
@@ -684,6 +685,24 @@ export default function ControlTowerPage() {
 
               {activeTab === 'chat' && (
                 <div className="flex flex-col">
+                  <div className="flex items-center justify-between gap-2 border-b border-[#232730] bg-[#14171D] px-4 py-2 text-[11px]">
+                    <span className="text-[#7D8596]">
+                      {showMaskedChat
+                        ? 'Showing PII-masked text sent to LLM prompts & logs (M6)'
+                        : 'Showing live customer conversation'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowMaskedChat((v) => !v)}
+                      className={`cursor-pointer rounded-[6px] border px-2.5 py-1 font-medium transition ${
+                        showMaskedChat
+                          ? 'border-[#1E4433] bg-[#0F241A] text-[#6EE7B7]'
+                          : 'border-[#232730] bg-[#0A0B0E] text-[#9CA3AF] hover:text-[#F3F4F6]'
+                      }`}
+                    >
+                      {showMaskedChat ? 'PII Masked View: ON' : 'Show Masked LLM View'}
+                    </button>
+                  </div>
                   <div className="chat-surface max-h-[380px] min-h-[280px] space-y-3 overflow-y-auto p-5">
                     {detail.messages.length === 0 ? (
                       <p className="py-12 text-center text-[13px] text-[#7D8596]">
@@ -693,6 +712,7 @@ export default function ControlTowerPage() {
                       detail.messages.map((msg) => {
                         const isCustomer = msg.role === 'customer'
                         const isHuman = msg.role === 'ops_human'
+                        const bodyText = showMaskedChat ? msg.masked_content : msg.content
                         return (
                           <div
                             key={msg.id}
@@ -709,8 +729,9 @@ export default function ControlTowerPage() {
                             >
                               <p className="mb-0.5 text-[10px] font-semibold tracking-[0.06em] text-[#9CA3AF] uppercase">
                                 {isCustomer ? 'Customer' : isHuman ? 'Support Agent' : 'Assistant'}
+                                {showMaskedChat ? ' · MASKED' : ''}
                               </p>
-                              <p className="whitespace-pre-wrap">{msg.content}</p>
+                              <p className="whitespace-pre-wrap">{bodyText}</p>
                             </div>
                           </div>
                         )

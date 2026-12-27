@@ -11,9 +11,20 @@ from sqlalchemy.orm import Session
 
 from app.agent.orchestrator import AgentOrchestrator
 from app.agent.quota import LLMQuotaStatus, LLMQuotaTracker
-from app.agent.safety import mask_pii
+from app.agent.safety import (
+    contains_prohibited_promise,
+    detect_message_language,
+    is_opt_out_message,
+    mask_pii,
+)
 from app.agent.schemas import LanguageCode
-from app.db.models import Conversation, ConversationMessage, EvalResolvedTicket, Shipment
+from app.db.models import (
+    Conversation,
+    ConversationMessage,
+    EvalResolvedTicket,
+    Shipment,
+    ShipmentEvent,
+)
 from app.db.session import get_db
 from app.services.brand_config import (
     BrandAction,
@@ -114,6 +125,7 @@ class OpsMessageItem(BaseModel):
     id: str
     role: str
     content: str
+    masked_content: str
     created_at: datetime
 
 
@@ -587,6 +599,7 @@ async def get_ops_shipment_detail(
                 id=str(m.id),
                 role=m.role,
                 content=m.content,
+                masked_content=m.masked_content,
                 created_at=m.created_at,
             )
             for m in messages
@@ -1014,6 +1027,104 @@ def update_brand_config(
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+class SafetyPreviewRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+
+
+class SafetyPreviewResponse(BaseModel):
+    original: str
+    masked: str
+    pii_detected: bool
+    redactions: list[str]
+    opt_out_triggered: bool
+    prohibited_promise: bool
+    detected_language: LanguageCode
+
+
+class GlobalAuditEventItem(BaseModel):
+    id: str
+    awb: str
+    event_type: str
+    actor: str
+    idempotency_key: str | None = None
+    payload: dict[str, Any]
+    occurred_at: datetime
+
+
+class GlobalAuditEventsResponse(BaseModel):
+    items: list[GlobalAuditEventItem]
+    total: int
+    event_types: list[str]
+    actors: list[str]
+
+
+@ops_router.post("/safety/preview", response_model=SafetyPreviewResponse)
+def preview_safety_guards(payload: SafetyPreviewRequest) -> SafetyPreviewResponse:
+    original = payload.text
+    masked = mask_pii(original)
+    redactions: list[str] = []
+    for tag in ("[PHONE]", "[EMAIL]", "[ID]", "[REDACTED]"):
+        if tag in masked and tag not in original:
+            redactions.append(tag)
+    return SafetyPreviewResponse(
+        original=original,
+        masked=masked,
+        pii_detected=masked != original,
+        redactions=redactions,
+        opt_out_triggered=is_opt_out_message(original),
+        prohibited_promise=contains_prohibited_promise(original),
+        detected_language=detect_message_language(original, "en"),
+    )
+
+
+@ops_router.get("/events", response_model=GlobalAuditEventsResponse)
+def list_global_audit_events(
+    db: Annotated[Session, Depends(get_db)],
+    awb: Annotated[str | None, Query()] = None,
+    event_type: Annotated[str | None, Query()] = None,
+    actor: Annotated[str | None, Query()] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 80,
+) -> GlobalAuditEventsResponse:
+    all_event_types = sorted(
+        {t for t in db.scalars(select(ShipmentEvent.event_type).distinct()).all() if t}
+    )
+    all_actors = sorted(
+        {a for a in db.scalars(select(ShipmentEvent.actor).distinct()).all() if a}
+    )
+    stmt = select(ShipmentEvent)
+    if awb and awb.strip():
+        needle = f"%{awb.strip()}%"
+        stmt = stmt.where(ShipmentEvent.awb.ilike(needle))
+    if event_type:
+        stmt = stmt.where(ShipmentEvent.event_type == event_type)
+    if actor:
+        stmt = stmt.where(ShipmentEvent.actor == actor)
+    count_stmt = select(func.count()).select_from(stmt.subquery())
+    total = int(db.scalar(count_stmt) or 0)
+    rows = list(
+        db.scalars(
+            stmt.order_by(ShipmentEvent.occurred_at.desc(), ShipmentEvent.id.desc()).limit(limit)
+        ).all()
+    )
+    return GlobalAuditEventsResponse(
+        items=[
+            GlobalAuditEventItem(
+                id=str(row.id),
+                awb=row.awb,
+                event_type=row.event_type,
+                actor=row.actor,
+                idempotency_key=row.idempotency_key,
+                payload=row.payload if isinstance(row.payload, dict) else {},
+                occurred_at=row.occurred_at,
+            )
+            for row in rows
+        ],
+        total=total,
+        event_types=all_event_types,
+        actors=all_actors,
+    )
 
 
 @webhook_router.post("/tms")
