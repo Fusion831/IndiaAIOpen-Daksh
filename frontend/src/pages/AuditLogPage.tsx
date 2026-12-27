@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
-import { RefreshCw, Search, ShieldCheck } from 'lucide-react'
+import { RefreshCw, Search } from 'lucide-react'
 import { fetchAuditEvents } from '../api'
-import FocusCard from '../components/FocusCard'
 import { getEventLabel } from '../labels'
 import type { GlobalAuditEventItem } from '../types'
 
@@ -14,7 +13,7 @@ function highlightRedactions(raw: string) {
     part === 'Bearer [REDACTED]' ? (
       <span
         key={idx}
-        className="rounded-[4px] border border-[#1E4433] bg-[#0F241A] px-1 text-[#6EE7B7]"
+        className="rounded border border-[#FECDCA] bg-[#FEF3F2] px-1 font-semibold text-[#B42318]"
       >
         {part}
       </span>
@@ -60,44 +59,33 @@ export default function AuditLogPage() {
   }, [load])
 
   return (
-    <div className="page-enter space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h2 className="font-display text-[26px] font-bold tracking-[-0.025em] text-[#F3F4F6]">
-            Audit & Idempotency Trail
-          </h2>
-          <p className="mt-1 max-w-2xl text-[13px] text-[#9CA3AF]">
-            Cross-shipment append-only event log from Neon PostgreSQL (`shipment_events`) showing
-            idempotency keys and PII-masked payloads.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => void load()}
-          disabled={loading}
-          className="inline-flex cursor-pointer items-center gap-2 rounded-[8px] border border-[#3A404D] bg-[#1C2028] px-3.5 py-2 text-[12px] font-medium text-[#F3F4F6] transition hover:bg-[#242934] disabled:opacity-50"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-          Refresh ({total})
-        </button>
-      </div>
-
-      <FocusCard className="p-3.5">
-        <div className="grid gap-2.5 sm:grid-cols-4">
-          <div className="relative sm:col-span-2">
-            <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[#7D8596]" />
+    <div className="page-enter space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#E5E5E0] bg-white p-3">
+        <div className="flex flex-1 flex-wrap items-center gap-2">
+          <div className="relative min-w-[200px] flex-1">
+            <label htmlFor="audit-awb-search" className="sr-only">
+              Filter by AWB
+            </label>
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[#71717A]" />
             <input
+              id="audit-awb-search"
+              name="awb"
               type="text"
               value={searchAwb}
               onChange={(e) => setSearchAwb(e.target.value)}
               placeholder="Filter by AWB..."
-              className="w-full rounded-[8px] border border-[#232730] bg-[#0A0B0E] py-2 pr-3 pl-8.5 text-[12px] text-[#F3F4F6] placeholder-[#7D8596] focus:border-[#3A404D] focus:outline-none"
+              className="h-8 w-full rounded-md border border-[#E5E5E0] bg-white pr-3 pl-8 text-[12px] text-[#111113] placeholder-[#A1A1AA] focus:border-[#1D4ED8] focus:outline-none"
             />
           </div>
+          <label htmlFor="audit-event-filter" className="sr-only">
+            Filter by event type
+          </label>
           <select
+            id="audit-event-filter"
+            name="event_type"
             value={eventType}
             onChange={(e) => setEventType(e.target.value)}
-            className="rounded-[8px] border border-[#232730] bg-[#0A0B0E] px-2.5 py-2 text-[12px] text-[#E5E7EB] focus:border-[#3A404D] focus:outline-none"
+            className="h-8 rounded-md border border-[#E5E5E0] bg-white px-2.5 text-[12px] text-[#111113] focus:border-[#1D4ED8] focus:outline-none"
           >
             <option value="">All events</option>
             {eventTypes.map((et) => (
@@ -106,10 +94,15 @@ export default function AuditLogPage() {
               </option>
             ))}
           </select>
+          <label htmlFor="audit-actor-filter" className="sr-only">
+            Filter by actor
+          </label>
           <select
+            id="audit-actor-filter"
+            name="actor"
             value={actor}
             onChange={(e) => setActor(e.target.value)}
-            className="rounded-[8px] border border-[#232730] bg-[#0A0B0E] px-2.5 py-2 text-[12px] text-[#E5E7EB] focus:border-[#3A404D] focus:outline-none"
+            className="h-8 rounded-md border border-[#E5E5E0] bg-white px-2.5 text-[12px] text-[#111113] focus:border-[#1D4ED8] focus:outline-none"
           >
             <option value="">All actors</option>
             {actors.map((a) => (
@@ -119,44 +112,50 @@ export default function AuditLogPage() {
             ))}
           </select>
         </div>
-      </FocusCard>
 
-      <div className="overflow-hidden rounded-[14px] border border-[#232730] bg-[#101216]">
+        <button
+          type="button"
+          onClick={() => void load()}
+          disabled={loading}
+          className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-[#E5E5E0] bg-[#F7F7F5] px-3 text-[12px] font-medium text-[#111113] hover:bg-[#F2F2EE] disabled:opacity-50"
+        >
+          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+          Refresh ({total})
+        </button>
+      </div>
+
+      <div className="overflow-hidden rounded-lg border border-[#E5E5E0] bg-white">
         {items.length === 0 ? (
-          <div className="px-6 py-14 text-center">
-            <ShieldCheck className="mx-auto h-8 w-8 text-[#7D8596]" />
-            <p className="mt-3 text-[13px] font-medium text-[#E5E7EB]">No audit events matched</p>
-            <p className="mt-1 text-[12px] text-[#7D8596]">
-              Sync open delivery issues or send a chat message to populate live events.
-            </p>
+          <div className="px-6 py-12 text-center text-[13px] text-[#71717A]">
+            No audit events match those filters.
           </div>
         ) : (
-          <div className="divide-y divide-[#1E222A]">
+          <div className="divide-y divide-[#E5E5E0]">
             {items.map((ev) => (
-              <div key={ev.id} className="space-y-2 px-5 py-3.5 hover:bg-[#15181E]/70">
+              <div key={ev.id} className="space-y-1.5 px-4 py-3 hover:bg-[#F7F7F5]">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono-code rounded-[6px] border border-[#232730] bg-[#0A0B0E] px-2 py-0.5 text-[11px] font-medium text-[#F3F4F6]">
+                    <span className="font-mono-code rounded-md border border-[#E5E5E0] bg-[#F7F7F5] px-2 py-0.5 text-[11px] font-semibold text-[#111113]">
                       {ev.awb}
                     </span>
-                    <span className="text-[13px] font-medium text-[#F3F4F6]">
+                    <span className="text-[13px] font-medium text-[#111113]">
                       {getEventLabel(ev.event_type)}
                     </span>
-                    <span className="rounded-full border border-[#232730] bg-[#15181E] px-2 py-0.5 text-[10px] font-medium text-[#9CA3AF] uppercase">
+                    <span className="rounded-md border border-[#E4E4E7] bg-[#F4F4F5] px-1.5 py-0.5 text-[10px] font-medium text-[#3F3F46] uppercase">
                       {ev.actor}
                     </span>
                   </div>
-                  <span className="font-mono-code text-[11px] text-[#7D8596]">
+                  <span className="font-mono-code text-[11px] text-[#71717A]">
                     {new Date(ev.occurred_at).toLocaleString()}
                   </span>
                 </div>
                 {ev.idempotency_key && (
-                  <p className="font-mono-code text-[11px] text-[#6EE7B7]">
+                  <p className="font-mono-code break-all text-[11px] text-[#067647]">
                     idempotency_key: {ev.idempotency_key}
                   </p>
                 )}
                 {Object.keys(ev.payload).length > 0 && (
-                  <pre className="font-mono-code overflow-x-auto rounded-[8px] border border-[#232730] bg-[#0A0B0E] p-2.5 text-[11px] text-[#9CA3AF]">
+                  <pre className="font-mono-code overflow-x-auto rounded-md border border-[#E5E5E0] bg-[#F7F7F5] p-2.5 text-[11px] text-[#3F3F46]">
                     {highlightRedactions(JSON.stringify(ev.payload))}
                   </pre>
                 )}

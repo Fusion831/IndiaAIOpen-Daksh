@@ -1,134 +1,100 @@
-import { useEffect, useState } from 'react'
-import { Link, NavLink } from 'react-router-dom'
-import { ExternalLink, LogOut, Menu, User, X } from 'lucide-react'
-import { fetchHealth } from '../api'
+import { useState } from 'react'
+import { Link, NavLink, useLocation } from 'react-router-dom'
+import { GitBranch, LogOut, Menu, User, X } from 'lucide-react'
 import { useAuth } from '../context/useAuth'
-import LanguageSwitcher from './LanguageSwitcher'
 
 const GITHUB_URL = 'https://github.com/Fusion831/IndiaAIOpen-Daksh'
 
 export default function PublicNavbar() {
   const { user, logout } = useAuth()
-  const [healthy, setHealthy] = useState<boolean | null>(null)
+  const location = useLocation()
   const [mobileOpen, setMobileOpen] = useState(false)
-
-  useEffect(() => {
-    void fetchHealth()
-      .then((res) => setHealthy(res.status === 'ok'))
-      .catch(() => setHealthy(false))
-  }, [])
+  const onLoginPage = location.pathname === '/login'
 
   const navClass = ({ isActive }: { isActive: boolean }) =>
-    `rounded-[8px] px-2.5 py-1.5 text-[12px] font-medium transition ${
-      isActive
-        ? 'bg-[#1C2028] text-[#F3F4F6]'
-        : 'text-[#9CA3AF] hover:bg-[#15181E] hover:text-[#F3F4F6]'
+    `rounded-md px-3 py-1.5 text-[13px] font-medium transition-colors ${
+      isActive ? 'bg-[#F2F2EE] text-[#111113]' : 'text-[#52525B] hover:bg-[#F7F7F5] hover:text-[#111113]'
     }`
 
   return (
-    <header className="sticky top-0 z-40 border-b border-[#232730] bg-[#0A0B0E]/88 backdrop-blur-md">
-      <div className="mx-auto flex max-w-[1320px] items-center justify-between gap-3 px-5 py-3">
+    <header className="sticky top-0 z-40 h-14 border-b border-[#E5E5E0] bg-white">
+      <div className="mx-auto flex h-full max-w-[1280px] items-center justify-between gap-4 px-5">
         <Link to="/" className="flex shrink-0 items-center gap-2.5">
-          <span className="font-display flex h-8 w-8 items-center justify-center rounded-[8px] bg-[#F3F4F6] text-[13px] font-bold text-[#0A0B0E]">
+          <span className="font-display flex h-7 w-7 items-center justify-center rounded-md bg-[#1D4ED8] text-[13px] font-bold text-white">
             D
           </span>
-          <div className="min-w-0">
-            <p className="font-display text-[13px] font-semibold tracking-tight text-[#F3F4F6]">
-              Dellivery
-            </p>
-            <p className="hidden text-[10px] text-[#7D8596] sm:block">NDR Rescue Platform</p>
-          </div>
+          <span className="font-display text-[15px] font-bold tracking-tight text-[#111113]">
+            Dellivery
+          </span>
+          <span className="font-mono-code rounded-md border border-[#E5E5E0] bg-[#F7F7F5] px-1.5 py-0.5 text-[10px] font-medium text-[#52525B]">
+            NDR Ops
+          </span>
         </Link>
 
-        <nav className="hidden items-center gap-1 lg:flex">
+        <nav className="hidden items-center gap-1 md:flex" aria-label="Main navigation">
           <NavLink to="/" end className={navClass}>
             Overview
           </NavLink>
-          <NavLink to="/benchmarks" className={navClass}>
-            Safety & M6
+          <NavLink to="/ops" className={navClass}>
+            Ops Console
+          </NavLink>
+          <NavLink to="/chat" className={navClass}>
+            Customer Chat
+          </NavLink>
+          <NavLink to="/guardrails" className={navClass}>
+            Guardrails
           </NavLink>
           <NavLink to="/setup" className={navClass}>
-            Setup & Deploy
+            Setup
           </NavLink>
-          <Link
-            to="/ops"
-            className="rounded-[8px] px-2.5 py-1.5 text-[12px] font-medium text-[#9CA3AF] transition hover:bg-[#15181E] hover:text-[#F3F4F6]"
-          >
-            Ops Console
-          </Link>
-          <Link
-            to="/chat"
-            className="rounded-[8px] px-2.5 py-1.5 text-[12px] font-medium text-[#9CA3AF] transition hover:bg-[#15181E] hover:text-[#F3F4F6]"
-          >
-            Customer Chat
-          </Link>
+        </nav>
+
+        <div className="flex shrink-0 items-center gap-2">
           <a
             href={GITHUB_URL}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex items-center gap-1 rounded-[8px] px-2.5 py-1.5 text-[12px] font-medium text-[#9CA3AF] transition hover:bg-[#15181E] hover:text-[#F3F4F6]"
+            aria-label="GitHub Repository"
+            className="hidden h-8 w-8 items-center justify-center rounded-md border border-transparent text-[#52525B] transition hover:border-[#E5E5E0] hover:bg-[#F7F7F5] hover:text-[#111113] sm:inline-flex"
           >
-            GitHub
-            <ExternalLink className="h-3 w-3 opacity-70" />
+            <GitBranch className="h-4 w-4" />
           </a>
-        </nav>
-
-        <div className="flex shrink-0 items-center gap-2">
-          <div className="hidden sm:block">
-            <LanguageSwitcher compact />
-          </div>
-
-          <span
-            className={`hidden items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium md:inline-flex ${
-              healthy === true
-                ? 'border-[#1E4433] bg-[#0F241A] text-[#6EE7B7]'
-                : healthy === false
-                  ? 'border-[#4D2228] bg-[#241114] text-[#FCA5A5]'
-                  : 'border-[#232730] bg-[#15181E] text-[#9CA3AF]'
-            }`}
-          >
-            <span
-              className={`h-1.5 w-1.5 rounded-full ${
-                healthy === true
-                  ? 'bg-[#34D399]'
-                  : healthy === false
-                    ? 'bg-[#FCA5A5]'
-                    : 'bg-[#7D8596]'
-              }`}
-            />
-            {healthy === true ? 'Live' : healthy === false ? 'Offline' : 'Checking'}
-          </span>
 
           {user ? (
             <div className="flex items-center gap-1.5">
-              <span className="hidden items-center gap-1.5 rounded-[8px] border border-[#232730] bg-[#15181E] px-2.5 py-1.5 text-[12px] text-[#E5E7EB] sm:inline-flex">
-                <User className="h-3.5 w-3.5 text-[#6EE7B7]" />
+              <Link
+                to="/workspace"
+                className="hidden items-center gap-1.5 rounded-md border border-[#E5E5E0] bg-[#F7F7F5] px-2.5 py-1.5 text-[12px] font-medium text-[#111113] transition hover:border-[#D4D4CE] sm:inline-flex"
+              >
+                <User className="h-3.5 w-3.5 text-[#1D4ED8]" />
                 <span className="max-w-[120px] truncate">{user.full_name}</span>
-              </span>
+              </Link>
               <button
                 type="button"
                 aria-label="Sign out"
                 onClick={() => void logout()}
-                className="inline-flex cursor-pointer items-center gap-1 rounded-[8px] border border-[#232730] bg-[#15181E] px-2.5 py-1.5 text-[12px] font-medium text-[#9CA3AF] transition hover:border-[#3A404D] hover:text-[#F3F4F6]"
+                className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-[#E5E5E0] bg-white px-2.5 text-[12px] font-medium text-[#52525B] transition hover:bg-[#F7F7F5] hover:text-[#111113]"
               >
                 <LogOut className="h-3.5 w-3.5" />
                 <span className="hidden sm:inline">Sign Out</span>
               </button>
             </div>
           ) : (
-            <Link
-              to="/login"
-              className="rounded-[8px] bg-[#F3F4F6] px-3.5 py-1.5 text-[12px] font-medium text-[#0A0B0E] transition hover:bg-white"
-            >
-              Sign In
-            </Link>
+            !onLoginPage && (
+              <Link
+                to="/login"
+                className="inline-flex h-8 items-center rounded-md bg-[#111113] px-3.5 text-[13px] font-medium text-white transition hover:bg-[#27272A]"
+              >
+                Sign In
+              </Link>
+            )
           )}
 
           <button
             type="button"
             aria-label="Toggle menu"
             onClick={() => setMobileOpen((v) => !v)}
-            className="inline-flex cursor-pointer items-center justify-center rounded-[8px] border border-[#232730] bg-[#15181E] p-1.5 text-[#E5E7EB] lg:hidden"
+            className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border border-[#E5E5E0] bg-white text-[#111113] md:hidden"
           >
             {mobileOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
           </button>
@@ -136,43 +102,32 @@ export default function PublicNavbar() {
       </div>
 
       {mobileOpen && (
-        <div className="fade-in space-y-1 border-t border-[#232730] bg-[#101216] px-5 py-3 lg:hidden">
+        <div className="fade-in space-y-1 border-b border-[#E5E5E0] bg-white px-5 py-3 md:hidden">
           <div className="flex flex-col gap-1">
             <NavLink to="/" end className={navClass} onClick={() => setMobileOpen(false)}>
               Overview
             </NavLink>
-            <NavLink to="/benchmarks" className={navClass} onClick={() => setMobileOpen(false)}>
-              Safety & M6
+            <NavLink to="/ops" className={navClass} onClick={() => setMobileOpen(false)}>
+              Ops Console
+            </NavLink>
+            <NavLink to="/chat" className={navClass} onClick={() => setMobileOpen(false)}>
+              Customer Chat
+            </NavLink>
+            <NavLink to="/guardrails" className={navClass} onClick={() => setMobileOpen(false)}>
+              Guardrails
             </NavLink>
             <NavLink to="/setup" className={navClass} onClick={() => setMobileOpen(false)}>
-              Setup & Deploy
+              Setup
             </NavLink>
-            <Link
-              to="/ops"
-              onClick={() => setMobileOpen(false)}
-              className="rounded-[8px] px-2.5 py-1.5 text-[12px] font-medium text-[#9CA3AF]"
-            >
-              Ops Console
-            </Link>
-            <Link
-              to="/chat"
-              onClick={() => setMobileOpen(false)}
-              className="rounded-[8px] px-2.5 py-1.5 text-[12px] font-medium text-[#9CA3AF]"
-            >
-              Customer Chat
-            </Link>
             <a
               href={GITHUB_URL}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1 rounded-[8px] px-2.5 py-1.5 text-[12px] font-medium text-[#9CA3AF]"
+              className="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[13px] font-medium text-[#52525B]"
             >
+              <GitBranch className="h-4 w-4" />
               GitHub
-              <ExternalLink className="h-3 w-3 opacity-70" />
             </a>
-          </div>
-          <div className="pt-2 sm:hidden">
-            <LanguageSwitcher compact />
           </div>
         </div>
       )}

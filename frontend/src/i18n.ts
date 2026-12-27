@@ -41,8 +41,8 @@ export interface PortalStrings {
 
 export const PORTAL_STRINGS: Record<LanguageCode, PortalStrings> = {
   en: {
-    portalTitle: 'Delivery Support',
-    portalSubtitle: 'Customer testing portal',
+    portalTitle: 'Dellivery Support',
+    portalSubtitle: 'Customer chat simulator',
     opsLink: 'Ops Control Tower',
     chooseHeadline: 'Choose a customer profile to test',
     chooseHelper: 'Pick a ready-made test scenario or create your own saved profile.',
@@ -79,8 +79,8 @@ export const PORTAL_STRINGS: Record<LanguageCode, PortalStrings> = {
     supportActive: 'Support agent joined',
   },
   hinglish: {
-    portalTitle: 'Delivery Support',
-    portalSubtitle: 'Customer testing portal',
+    portalTitle: 'Dellivery Support',
+    portalSubtitle: 'Customer chat simulator',
     opsLink: 'Ops Control Tower',
     chooseHeadline: 'Testing profile chunein',
     chooseHelper: 'Ready-made test profile pick karein ya apna custom profile save karein.',

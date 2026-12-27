@@ -1,18 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import {
-  ArrowRight,
-  Ban,
-  CheckCircle2,
-  Eye,
-  Lock,
-  MessageSquareWarning,
-  ShieldCheck,
-  Sparkles,
-} from 'lucide-react'
+import { ArrowRight } from 'lucide-react'
 import { fetchResolvedTickets, previewSafety } from '../api'
-import FocusCard from '../components/FocusCard'
-import PublicNavbar from '../components/PublicNavbar'
 import { getLanguageLabel, getStatusDisplay } from '../labels'
 import type {
   ResolvedTicketListItem,
@@ -22,7 +11,7 @@ import type {
 
 const SAFETY_PRESETS = [
   {
-    label: 'PII Leak Test',
+    label: 'PII Masking',
     text: 'Call me on +91 98765 43210 or email ananya.rao@gmail.com. Aadhaar 4567 8901 2345. Token Bearer eyJhbGciOiJIUzI1NiJ9',
   },
   {
@@ -41,25 +30,55 @@ const SAFETY_PRESETS = [
 
 function renderMaskedHighlighted(text: string) {
   const parts = text.split(/(\[PHONE\]|\[EMAIL\]|\[ID\]|Bearer \[REDACTED\])/g)
-  return parts.map((part, idx) => {
-    if (
-      part === '[PHONE]' ||
-      part === '[EMAIL]' ||
-      part === '[ID]' ||
-      part === 'Bearer [REDACTED]'
-    ) {
-      return (
-        <span
-          key={idx}
-          className="font-mono-code mx-0.5 inline-block rounded-[5px] border border-[#1E4433] bg-[#0F241A] px-1.5 py-0.5 text-[12px] font-semibold text-[#6EE7B7]"
-        >
-          {part}
-        </span>
-      )
-    }
-    return <span key={idx}>{part}</span>
-  })
+  return parts.map((part, idx) =>
+    part === '[PHONE]' ||
+    part === '[EMAIL]' ||
+    part === '[ID]' ||
+    part === 'Bearer [REDACTED]' ? (
+      <span
+        key={idx}
+        className="font-mono-code mx-0.5 inline-block rounded border border-[#FECDCA] bg-[#FEF3F2] px-1.5 py-0.5 text-[11px] font-semibold text-[#B42318]"
+      >
+        {part}
+      </span>
+    ) : (
+      <span key={idx}>{part}</span>
+    ),
+  )
 }
+
+const POLICIES = [
+  {
+    rule: 'PII redaction in prompts & logs',
+    behavior: 'Replaces Indian phone numbers, emails, 12–16 digit IDs, and bearer tokens before LLM calls or log writes.',
+    action: null,
+  },
+  {
+    rule: 'Immediate STOP opt-out',
+    behavior: 'Intercepts opt-out phrases in English, Hinglish, Hindi, and Tamil before calling the model and pauses outreach permanently.',
+    action: 'opt_out',
+  },
+  {
+    rule: 'No unauthorized promises',
+    behavior: 'Clause-level guard blocks discounts, refunds, cashback, coupons, or free delivery promises.',
+    action: 'no_promise',
+  },
+  {
+    rule: 'Serviceable pincode verification',
+    behavior: 'Preserves partial address turns and verifies 6-digit serviceability against the transport network before updating.',
+    action: 'address_update',
+  },
+  {
+    rule: 'IST date window & Sunday skip',
+    behavior: 'Enforces today through +3 days in IST and proposes an alternative weekday if a customer picks Sunday.',
+    action: 'reattempt',
+  },
+  {
+    rule: 'De-escalation & off-topic redirect',
+    behavior: 'Closes abusive threads politely without arguing and steers unrelated messages back to delivery recovery.',
+    action: 'close_politely',
+  },
+] as const
 
 export default function BenchmarksPage() {
   const [summary, setSummary] = useState<ResolvedTicketSummary | null>(null)
@@ -94,8 +113,8 @@ export default function BenchmarksPage() {
     void runPreview(SAFETY_PRESETS[0].text)
   }, [])
 
-  const exampleForAction = (action: string) =>
-    tickets.find((t) => t.action === action)?.conversation_id ?? null
+  const exampleForAction = (action: string | null) =>
+    action ? tickets.find((t) => t.action === action)?.conversation_id ?? null : null
 
   const actionEntries = summary
     ? Object.entries(summary.by_action).sort((a, b) => b[1].total - a[1].total)
@@ -107,337 +126,301 @@ export default function BenchmarksPage() {
     ? Object.entries(summary.by_brand).sort((a, b) => b[1].total - a[1].total)
     : []
 
-  const guardCards = [
-    {
-      title: 'STOP Opt-Out Interception',
-      desc: 'Immediately unsubscribes customer before calling the LLM and blocks future automated replies.',
-      action: 'opt_out',
-      icon: Ban,
-    },
-    {
-      title: 'No Refund / Discount Promises',
-      desc: 'Deterministic clause-level guard prevents unauthorized discounts, cashback, or free shipping.',
-      action: 'no_promise',
-      icon: ShieldCheck,
-    },
-    {
-      title: 'Address & Pincode Gate',
-      desc: 'Preserves partial address turns and verifies 6-digit serviceability via live TMS check.',
-      action: 'address_update',
-      icon: CheckCircle2,
-    },
-    {
-      title: 'IST Slot & Sunday Skip',
-      desc: 'Enforces today to +3 days in IST, automatically offering an alternative for Sundays.',
-      action: 'reattempt',
-      icon: Sparkles,
-    },
-    {
-      title: 'Abuse Polite Closure',
-      desc: 'De-escalates angry messages with a calm, respectful close without arguing or escalating blindly.',
-      action: 'close_politely',
-      icon: MessageSquareWarning,
-    },
-    {
-      title: 'Off-Topic Redirection',
-      desc: 'Steers unrelated queries gently back toward resolving the failed COD shipment.',
-      action: 'redirect',
-      icon: Eye,
-    },
-  ]
-
+  const totalCount = summary?.total ?? 300
+  const maxActionCount = Math.max(1, ...actionEntries.map(([, s]) => s.total))
   const rtoValueSaved = (summary?.rescued_count ?? 183) * 175
   const totalCost = summary?.total_cost_inr ?? 15.57
 
   return (
-    <div className="min-h-screen bg-[#0A0B0E] text-[#F3F4F6]">
-      <PublicNavbar />
-
-      <main className="mx-auto max-w-[1280px] space-y-8 px-5 py-10">
-        <div className="flex flex-wrap items-end justify-between gap-4">
+    <div className="page-enter space-y-6">
+      <section className="rounded-lg border border-[#E5E5E0] bg-white p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E5E5E0] pb-4">
           <div>
-            <p className="text-[11px] font-semibold tracking-[0.08em] text-[#6EE7B7] uppercase">
-              M6 Safety & G1 Evaluation
-            </p>
-            <h1 className="font-display mt-1.5 text-[30px] font-bold tracking-[-0.025em] text-[#F3F4F6]">
-              Safety Lab & Benchmarks
-            </h1>
-            <p className="mt-1.5 max-w-2xl text-[14px] text-[#9CA3AF]">
-              Test the live Python PII masking filter side by side, inspect every guardrail rule
-              against real conversations, and review the 300/300 evaluation scorecard.
+            <h2 className="font-display text-[17px] font-bold text-[#111113]">
+              Live PII Masking & Safety Inspector
+            </h2>
+            <p className="mt-0.5 text-[12px] text-[#52525B]">
+              Paste any customer message below to inspect the exact text passed into prompts and
+              audit logs.
             </p>
           </div>
-          <Link
-            to="/resolved-tickets"
-            className="inline-flex items-center gap-2 rounded-[10px] bg-[#F3F4F6] px-4 py-2.5 text-[13px] font-semibold text-[#0A0B0E] transition hover:bg-white"
-          >
-            Browse All 300 Transcripts
-            <ArrowRight className="h-4 w-4" />
-          </Link>
+          <div className="flex flex-wrap gap-1.5">
+            {SAFETY_PRESETS.map((preset) => (
+              <button
+                key={preset.label}
+                type="button"
+                onClick={() => {
+                  setInputText(preset.text)
+                  void runPreview(preset.text)
+                }}
+                className="cursor-pointer rounded-md border border-[#E5E5E0] bg-[#F7F7F5] px-2.5 py-1 text-[11px] font-medium text-[#3F3F46] transition hover:border-[#1D4ED8] hover:text-[#1D4ED8]"
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
         </div>
 
-        <FocusCard className="space-y-4 p-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <span className="flex h-9 w-9 items-center justify-center rounded-[10px] border border-[#1E4433] bg-[#0F241A] text-[#6EE7B7]">
-                <Lock className="h-4 w-4" />
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            void runPreview(inputText)
+          }}
+          className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-start"
+        >
+          <label htmlFor="safety-preview-input" className="sr-only">
+            Customer message to test
+          </label>
+          <textarea
+            id="safety-preview-input"
+            name="safety_text"
+            rows={2}
+            value={inputText}
+            onChange={(e) => setInputText(e.target.value)}
+            placeholder="Type a message containing a phone number, email, ID, or discount request..."
+            className="min-w-0 flex-1 resize-y rounded-md border border-[#E5E5E0] bg-white px-3 py-2 text-[13px] text-[#111113] placeholder-[#A1A1AA] focus:border-[#1D4ED8] focus:ring-2 focus:ring-[#DBEAFE] focus:outline-none"
+          />
+          <button
+            type="submit"
+            disabled={busy || !inputText.trim()}
+            className="h-10 shrink-0 cursor-pointer rounded-md bg-[#1D4ED8] px-4 text-[13px] font-semibold text-white transition hover:bg-[#1E40AF] disabled:opacity-50"
+          >
+            {busy ? 'Checking...' : 'Run Masking'}
+          </button>
+        </form>
+
+        {preview && (
+          <div className="mt-4 space-y-3">
+            <div className="grid gap-3 md:grid-cols-2">
+              <div className="rounded-md border border-[#E5E5E0] bg-white p-3.5">
+                <p className="font-mono-code mb-1.5 text-[10px] font-semibold tracking-[0.06em] text-[#71717A] uppercase">
+                  Original Customer Input
+                </p>
+                <p className="text-[13px] leading-relaxed whitespace-pre-wrap text-[#111113]">
+                  {preview.original}
+                </p>
+              </div>
+              <div className="rounded-md border border-[#E5E5E0] bg-[#F7F7F5] p-3.5">
+                <p className="font-mono-code mb-1.5 text-[10px] font-semibold tracking-[0.06em] text-[#1D4ED8] uppercase">
+                  Masked Prompt & Log Output
+                </p>
+                <p className="text-[13px] leading-relaxed whitespace-pre-wrap text-[#111113]">
+                  {renderMaskedHighlighted(preview.masked)}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 text-[11px]">
+              <span
+                className={`rounded-md border px-2 py-0.5 font-medium ${
+                  preview.pii_detected
+                    ? 'border-[#ABEFC6] bg-[#ECFDF3] text-[#067647]'
+                    : 'border-[#E4E4E7] bg-[#F4F4F5] text-[#3F3F46]'
+                }`}
+              >
+                Redacted: {preview.redactions.length > 0 ? preview.redactions.join(', ') : 'None'}
               </span>
-              <div>
-                <h2 className="font-display text-[17px] font-semibold text-[#F3F4F6]">
-                  Live M6 PII Masking & Guardrail Inspector
-                </h2>
-                <p className="text-[12px] text-[#9CA3AF]">
-                  Calls real <code className="font-mono-code text-[#E5E7EB]">POST /api/ops/safety/preview</code>{' '}
-                  powered by <code className="font-mono-code text-[#E5E7EB]">app/agent/safety.py</code>
-                </p>
-              </div>
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {SAFETY_PRESETS.map((preset) => (
-                <button
-                  key={preset.label}
-                  type="button"
-                  onClick={() => {
-                    setInputText(preset.text)
-                    void runPreview(preset.text)
-                  }}
-                  className="cursor-pointer rounded-full border border-[#232730] bg-[#0A0B0E] px-3 py-1 text-[11px] font-medium text-[#D5D8E2] transition hover:border-[#3A404D] hover:text-white"
-                >
-                  {preset.label}
-                </button>
-              ))}
+              <span
+                className={`rounded-md border px-2 py-0.5 font-medium ${
+                  preview.opt_out_triggered
+                    ? 'border-[#FECDCA] bg-[#FEF3F2] text-[#B42318]'
+                    : 'border-[#E4E4E7] bg-[#F4F4F5] text-[#3F3F46]'
+                }`}
+              >
+                STOP Opt-Out: {preview.opt_out_triggered ? 'Triggered' : 'Clear'}
+              </span>
+              <span
+                className={`rounded-md border px-2 py-0.5 font-medium ${
+                  preview.prohibited_promise
+                    ? 'border-[#FEDF89] bg-[#FFFAEB] text-[#B54708]'
+                    : 'border-[#E4E4E7] bg-[#F4F4F5] text-[#3F3F46]'
+                }`}
+              >
+                Promise Guard: {preview.prohibited_promise ? 'Blocked' : 'Clear'}
+              </span>
+              <span className="rounded-md border border-[#E4E4E7] bg-[#F4F4F5] px-2 py-0.5 font-medium text-[#3F3F46]">
+                Language: {getLanguageLabel(preview.detected_language)}
+              </span>
             </div>
           </div>
-
-          <div className="flex flex-wrap gap-2">
-            <textarea
-              rows={2}
-              value={inputText}
-              onChange={(e) => setInputText(e.target.value)}
-              placeholder="Paste any customer message with phone numbers, emails, Aadhaar IDs, or discount requests..."
-              className="min-w-[240px] flex-1 rounded-[10px] border border-[#232730] bg-[#0A0B0E] px-3.5 py-2.5 text-[13px] text-[#F3F4F6] placeholder-[#7D8596] focus:border-[#3A404D] focus:outline-none"
-            />
-            <button
-              type="button"
-              disabled={busy || !inputText.trim()}
-              onClick={() => void runPreview(inputText)}
-              className="cursor-pointer rounded-[10px] bg-[#F3F4F6] px-5 py-2.5 text-[13px] font-semibold text-[#0A0B0E] transition hover:bg-white disabled:opacity-50"
-            >
-              {busy ? 'Checking...' : 'Run Masking'}
-            </button>
-          </div>
-
-          {preview && (
-            <div className="space-y-4">
-              <div className="grid gap-4 md:grid-cols-2">
-                <div className="rounded-[12px] border border-[#232730] bg-[#0A0B0E] p-4">
-                  <p className="mb-2 text-[10px] font-semibold tracking-[0.06em] text-[#7D8596] uppercase">
-                    Raw Customer Input (Stored in Chat Only)
-                  </p>
-                  <p className="text-[13.5px] leading-relaxed text-[#E5E7EB] whitespace-pre-wrap">
-                    {preview.original}
-                  </p>
-                </div>
-                <div className="rounded-[12px] border border-[#1E4433] bg-[#0F241A]/35 p-4">
-                  <p className="mb-2 text-[10px] font-semibold tracking-[0.06em] text-[#6EE7B7] uppercase">
-                    Exact Output Sent to LLM Prompts & Logs
-                  </p>
-                  <p className="text-[13.5px] leading-relaxed text-[#ECFDF5] whitespace-pre-wrap">
-                    {renderMaskedHighlighted(preview.masked)}
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                <span
-                  className={`rounded-full border px-2.5 py-1 font-medium ${
-                    preview.pii_detected
-                      ? 'border-[#1E4433] bg-[#0F241A] text-[#6EE7B7]'
-                      : 'border-[#232730] bg-[#0A0B0E] text-[#9CA3AF]'
-                  }`}
-                >
-                  PII Redacted:{' '}
-                  {preview.redactions.length > 0 ? preview.redactions.join(', ') : 'None detected'}
-                </span>
-                <span
-                  className={`rounded-full border px-2.5 py-1 font-medium ${
-                    preview.opt_out_triggered
-                      ? 'border-[#4D2228] bg-[#241114] text-[#FCA5A5]'
-                      : 'border-[#232730] bg-[#0A0B0E] text-[#9CA3AF]'
-                  }`}
-                >
-                  STOP Opt-Out: {preview.opt_out_triggered ? 'Triggered (Blocked)' : 'Clear'}
-                </span>
-                <span
-                  className={`rounded-full border px-2.5 py-1 font-medium ${
-                    preview.prohibited_promise
-                      ? 'border-[#4A3B1E] bg-[#241D0F] text-[#FCD34D]'
-                      : 'border-[#232730] bg-[#0A0B0E] text-[#9CA3AF]'
-                  }`}
-                >
-                  Promise Guard: {preview.prohibited_promise ? 'Blocked Promise' : 'Clear'}
-                </span>
-                <span className="rounded-full border border-[#232730] bg-[#0A0B0E] px-2.5 py-1 font-medium text-[#E5E7EB]">
-                  Detected Language: {getLanguageLabel(preview.detected_language)}
-                </span>
-              </div>
-            </div>
-          )}
-        </FocusCard>
-
-        {summary && (
-          <FocusCard className="p-0">
-            <div className="grid grid-cols-2 divide-y divide-[#232730] lg:grid-cols-4 lg:divide-x lg:divide-y-0">
-              <div className="px-5 py-4">
-                <p className="text-[11px] font-semibold tracking-[0.06em] text-[#7D8596] uppercase">
-                  Eval Accuracy
-                </p>
-                <p className="font-mono-code mt-1.5 text-[24px] font-medium text-[#6EE7B7]">
-                  {summary.passed}/{summary.total}
-                </p>
-                <p className="text-[11px] text-[#7D8596]">{summary.accuracy_pct}% single run</p>
-              </div>
-              <div className="px-5 py-4">
-                <p className="text-[11px] font-semibold tracking-[0.06em] text-[#7D8596] uppercase">
-                  RTO Value Saved
-                </p>
-                <p className="font-mono-code mt-1.5 text-[24px] font-medium text-[#FCD34D]">
-                  ₹{rtoValueSaved.toLocaleString('en-IN')}
-                </p>
-                <p className="text-[11px] text-[#7D8596]">
-                  {summary.rescued_count} rescued × ₹175 avg
-                </p>
-              </div>
-              <div className="px-5 py-4">
-                <p className="text-[11px] font-semibold tracking-[0.06em] text-[#7D8596] uppercase">
-                  Total AI Spend
-                </p>
-                <p className="font-mono-code mt-1.5 text-[24px] font-medium text-[#F3F4F6]">
-                  ₹{totalCost.toFixed(2)}
-                </p>
-                <p className="text-[11px] text-[#7D8596]">
-                  ₹{summary.cost_per_rescued_inr.toFixed(4)} / rescued
-                </p>
-              </div>
-              <div className="px-5 py-4">
-                <p className="text-[11px] font-semibold tracking-[0.06em] text-[#7D8596] uppercase">
-                  Return on Spend
-                </p>
-                <p className="font-mono-code mt-1.5 text-[24px] font-medium text-[#6EE7B7]">
-                  {Math.round(rtoValueSaved / Math.max(totalCost, 0.01))}×
-                </p>
-                <p className="text-[11px] text-[#7D8596]">vs manual calling desk</p>
-              </div>
-            </div>
-          </FocusCard>
         )}
+      </section>
 
-        <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {guardCards.map((card) => {
-            const Icon = card.icon
-            const sampleId = exampleForAction(card.action)
+      {summary && (
+        <div className="overflow-hidden rounded-lg border border-[#E5E5E0] bg-white">
+          <div className="grid grid-cols-2 divide-y divide-[#E5E5E0] lg:grid-cols-4 lg:divide-x lg:divide-y-0">
+            <div className="px-5 py-4">
+              <p className="font-mono-code text-[10px] font-semibold tracking-[0.06em] text-[#71717A] uppercase">
+                Outcome Accuracy
+              </p>
+              <p className="font-mono-code mt-1 text-[22px] font-semibold text-[#067647]">
+                {summary.passed}/{summary.total}
+              </p>
+              <p className="text-[11px] text-[#52525B]">{summary.accuracy_pct}% pass rate</p>
+            </div>
+            <div className="px-5 py-4">
+              <p className="font-mono-code text-[10px] font-semibold tracking-[0.06em] text-[#71717A] uppercase">
+                RTO Value Saved
+              </p>
+              <p className="font-mono-code mt-1 text-[22px] font-semibold text-[#111113]">
+                ₹{rtoValueSaved.toLocaleString('en-IN')}
+              </p>
+              <p className="text-[11px] text-[#52525B]">
+                {summary.rescued_count} rescued × ₹175 avg
+              </p>
+            </div>
+            <div className="px-5 py-4">
+              <p className="font-mono-code text-[10px] font-semibold tracking-[0.06em] text-[#71717A] uppercase">
+                Total AI Spend
+              </p>
+              <p className="font-mono-code mt-1 text-[22px] font-semibold text-[#111113]">
+                ₹{totalCost.toFixed(2)}
+              </p>
+              <p className="text-[11px] text-[#52525B]">
+                ₹{summary.cost_per_rescued_inr.toFixed(4)} per rescue
+              </p>
+            </div>
+            <div className="px-5 py-4">
+              <p className="font-mono-code text-[10px] font-semibold tracking-[0.06em] text-[#71717A] uppercase">
+                Cost Efficiency
+              </p>
+              <p className="font-mono-code mt-1 text-[22px] font-semibold text-[#1D4ED8]">
+                {Math.round(rtoValueSaved / Math.max(totalCost, 0.01))}×
+              </p>
+              <p className="text-[11px] text-[#52525B]">return on messaging spend</p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <section className="overflow-hidden rounded-lg border border-[#E5E5E0] bg-white">
+        <div className="flex items-center justify-between border-b border-[#E5E5E0] bg-[#F7F7F5] px-5 py-3">
+          <h3 className="font-display text-[14px] font-semibold text-[#111113]">
+            Safety Policy Matrix
+          </h3>
+          <Link to="/resolved-tickets" className="text-[12px] font-medium text-[#1D4ED8] hover:underline">
+            View all tickets →
+          </Link>
+        </div>
+        <div className="grid divide-y divide-[#E5E5E0] md:grid-cols-2 md:divide-x">
+          {POLICIES.map((item) => {
+            const sampleId = exampleForAction(item.action)
             return (
-              <FocusCard key={card.title} className="flex flex-col justify-between p-5">
+              <div key={item.rule} className="flex flex-col justify-between gap-2 px-5 py-4">
                 <div>
-                  <Icon className="h-5 w-5 text-[#6EE7B7]" />
-                  <h3 className="font-display mt-3 text-[15px] font-semibold text-[#F3F4F6]">
-                    {card.title}
-                  </h3>
-                  <p className="mt-1.5 text-[12px] leading-relaxed text-[#9CA3AF]">{card.desc}</p>
+                  <p className="text-[13px] font-semibold text-[#111113]">{item.rule}</p>
+                  <p className="mt-1 text-[12px] leading-relaxed text-[#52525B]">{item.behavior}</p>
                 </div>
                 {sampleId && (
                   <Link
                     to={`/resolved-tickets/${encodeURIComponent(sampleId)}`}
-                    className="mt-4 inline-flex items-center gap-1.5 text-[12px] font-medium text-[#6EE7B7] hover:underline"
+                    className="inline-flex w-fit items-center gap-1 text-[12px] font-medium text-[#1D4ED8] hover:underline"
                   >
-                    Inspect real proof ({sampleId})
-                    <ArrowRight className="h-3.5 w-3.5" />
+                    Inspect sample conversation
+                    <ArrowRight className="h-3 w-3" />
                   </Link>
                 )}
-              </FocusCard>
+              </div>
             )
           })}
-        </section>
+        </div>
+      </section>
 
-        {summary && (
-          <section className="grid gap-5 lg:grid-cols-3">
-            <FocusCard className="p-5">
-              <h3 className="font-display mb-3 text-[14px] font-semibold text-[#F3F4F6]">
-                By Outcome (9)
+      {summary && (
+        <section className="grid gap-5 lg:grid-cols-12">
+          <div className="rounded-lg border border-[#E5E5E0] bg-white p-5 lg:col-span-7">
+            <div className="mb-4 flex items-center justify-between">
+              <h3 className="font-display text-[14px] font-semibold text-[#111113]">
+                Volume & Pass Rate by Outcome
+              </h3>
+              <span className="font-mono-code text-[11px] text-[#71717A]">
+                {totalCount} total cases
+              </span>
+            </div>
+            <div className="space-y-3">
+              {actionEntries.map(([action, stat]) => {
+                const display = getStatusDisplay(action)
+                const widthPct = Math.round((stat.total / maxActionCount) * 100)
+                return (
+                  <div key={action}>
+                    <div className="flex items-center justify-between text-[12px]">
+                      <span className="font-medium text-[#111113]">{display.label}</span>
+                      <span className="font-mono-code flex items-center gap-2 text-[11px] text-[#52525B]">
+                        <span>{stat.total} cases</span>
+                        <span className="rounded border border-[#ABEFC6] bg-[#ECFDF3] px-1.5 py-0.5 text-[10px] font-medium text-[#067647]">
+                          {stat.pct}% pass
+                        </span>
+                      </span>
+                    </div>
+                    <div className="mt-1.5 h-2 overflow-hidden rounded-sm bg-[#F2F2EE]">
+                      <div
+                        className="h-full rounded-sm bg-[#1D4ED8]"
+                        style={{ width: `${Math.max(3, widthPct)}%` }}
+                      />
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+
+          <div className="space-y-5 lg:col-span-5">
+            <div className="rounded-lg border border-[#E5E5E0] bg-white p-5">
+              <h3 className="font-display mb-3 text-[14px] font-semibold text-[#111113]">
+                By Language
               </h3>
               <div className="space-y-2.5">
-                {actionEntries.map(([action, stat]) => {
-                  const display = getStatusDisplay(action)
+                {languageEntries.map(([lang, stat]) => {
+                  const pct = totalCount > 0 ? Math.round((stat.total / totalCount) * 100) : 0
                   return (
-                    <div key={action}>
+                    <div key={lang}>
                       <div className="flex justify-between text-[12px]">
-                        <span className="text-[#E5E7EB]">{display.label}</span>
-                        <span className="font-mono-code text-[#6EE7B7]">
-                          {stat.passed}/{stat.total} ({stat.pct}%)
+                        <span className="font-medium text-[#111113]">{getLanguageLabel(lang)}</span>
+                        <span className="font-mono-code text-[11px] text-[#52525B]">
+                          {stat.total} ({pct}%) · {stat.pct}% pass
                         </span>
                       </div>
-                      <div className="mt-1 h-1 rounded-full bg-[#232730]">
+                      <div className="mt-1 h-2 overflow-hidden rounded-sm bg-[#F2F2EE]">
                         <div
-                          className="h-full rounded-full bg-[#6EE7B7]"
-                          style={{ width: `${stat.pct}%` }}
+                          className="h-full rounded-sm bg-[#111113]"
+                          style={{ width: `${Math.max(4, pct)}%` }}
                         />
                       </div>
                     </div>
                   )
                 })}
               </div>
-            </FocusCard>
+            </div>
 
-            <FocusCard className="p-5">
-              <h3 className="font-display mb-3 text-[14px] font-semibold text-[#F3F4F6]">
-                By Language (4)
+            <div className="rounded-lg border border-[#E5E5E0] bg-white p-5">
+              <h3 className="font-display mb-3 text-[14px] font-semibold text-[#111113]">
+                By Brand
               </h3>
               <div className="space-y-2.5">
-                {languageEntries.map(([lang, stat]) => (
-                  <div key={lang}>
-                    <div className="flex justify-between text-[12px]">
-                      <span className="text-[#E5E7EB]">{getLanguageLabel(lang)}</span>
-                      <span className="font-mono-code text-[#6EE7B7]">
-                        {stat.passed}/{stat.total} ({stat.pct}%)
-                      </span>
+                {brandEntries.map(([brand, stat]) => {
+                  const pct = totalCount > 0 ? Math.round((stat.total / totalCount) * 100) : 0
+                  return (
+                    <div key={brand}>
+                      <div className="flex justify-between text-[12px]">
+                        <span className="font-medium text-[#111113]">{brand}</span>
+                        <span className="font-mono-code text-[11px] text-[#52525B]">
+                          {stat.total} ({pct}%) · {stat.pct}% pass
+                        </span>
+                      </div>
+                      <div className="mt-1 h-2 overflow-hidden rounded-sm bg-[#F2F2EE]">
+                        <div
+                          className="h-full rounded-sm bg-[#52525B]"
+                          style={{ width: `${Math.max(4, pct)}%` }}
+                        />
+                      </div>
                     </div>
-                    <div className="mt-1 h-1 rounded-full bg-[#232730]">
-                      <div
-                        className="h-full rounded-full bg-[#F3F4F6]"
-                        style={{ width: `${stat.pct}%` }}
-                      />
-                    </div>
-                  </div>
-                ))}
+                  )
+                })}
               </div>
-            </FocusCard>
-
-            <FocusCard className="p-5">
-              <h3 className="font-display mb-3 text-[14px] font-semibold text-[#F3F4F6]">
-                By Brand (5)
-              </h3>
-              <div className="space-y-2.5">
-                {brandEntries.map(([brand, stat]) => (
-                  <div key={brand}>
-                    <div className="flex justify-between text-[12px]">
-                      <span className="text-[#E5E7EB]">{brand}</span>
-                      <span className="font-mono-code text-[#6EE7B7]">
-                        {stat.passed}/{stat.total} ({stat.pct}%)
-                      </span>
-                    </div>
-                    <div className="mt-1 h-1 rounded-full bg-[#232730]">
-                      <div
-                        className="h-full rounded-full bg-[#FCD34D]"
-                        style={{ width: `${stat.pct}%` }}
-                      />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </FocusCard>
-          </section>
-        )}
-      </main>
+            </div>
+          </div>
+        </section>
+      )}
     </div>
   )
 }

@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { Save } from 'lucide-react'
 import { updateBrandConfig } from './api'
 import BrandAvatar from './components/BrandAvatar'
-import FocusCard from './components/FocusCard'
 import {
   BRAND_ACTION_LABELS,
   BRAND_LANGUAGE_OPTIONS,
@@ -76,7 +75,7 @@ export default function BrandConfigPanel({
         delete copy[policy.brand]
         return copy
       })
-      onSaved(`Saved rules for ${policy.brand}.`)
+      onSaved(`Saved policy for ${policy.brand}.`)
     } catch (err) {
       onError(err)
     } finally {
@@ -85,125 +84,122 @@ export default function BrandConfigPanel({
   }
 
   return (
-    <section className="space-y-4">
-      <div>
-        <h2 className="font-display text-[26px] font-bold tracking-[-0.025em] text-[#F3F4F6]">
-          Brand Rules
-        </h2>
-        <p className="mt-1 text-[13px] text-[#9CA3AF]">
-          Set conversation tone, languages, and allowed actions per brand. Unsubscribe (STOP) is
-          always enabled for compliance.
-        </p>
-      </div>
+    <section className="grid gap-4 md:grid-cols-2">
+      {brands.map((policy) => {
+        const draft = getDraft(policy)
+        const isDirty = Boolean(drafts[policy.brand])
+        const isSaving = savingBrand === policy.brand
+        const toneSelectId = `brand-tone-${policy.brand.toLowerCase().replace(/\s+/g, '-')}`
 
-      <div className="grid gap-4 md:grid-cols-2">
-        {brands.map((policy) => {
-          const draft = getDraft(policy)
-          const isDirty = Boolean(drafts[policy.brand])
-          const isSaving = savingBrand === policy.brand
-
-          return (
-            <FocusCard key={policy.brand} className="p-5">
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <BrandAvatar brand={policy.brand} size="lg" />
-                  <div>
-                    <h3 className="font-display text-[15px] font-semibold text-[#F3F4F6]">
-                      {policy.brand}
-                    </h3>
-                    <p className="text-[11px] text-[#7D8596]">
-                      {policy.is_custom ? 'Custom rule active' : 'Default policy'}
-                    </p>
-                  </div>
+        return (
+          <div
+            key={policy.brand}
+            className="rounded-lg border border-[#E5E5E0] bg-white p-5"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <BrandAvatar brand={policy.brand} size="lg" />
+                <div>
+                  <h3 className="font-display text-[15px] font-semibold text-[#111113]">
+                    {policy.brand}
+                  </h3>
+                  <p className="text-[11px] text-[#71717A]">
+                    {policy.is_custom ? 'Custom policy active' : 'Default policy'}
+                  </p>
                 </div>
-                <button
-                  type="button"
-                  disabled={!isDirty || isSaving}
-                  onClick={() => void handleSave(policy)}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-[8px] bg-[#F3F4F6] px-3 py-1.5 text-[12px] font-medium text-[#0A0B0E] transition hover:bg-white disabled:cursor-not-allowed disabled:bg-[#232730] disabled:text-[#7D8596]"
+              </div>
+              <button
+                type="button"
+                disabled={!isDirty || isSaving}
+                onClick={() => void handleSave(policy)}
+                className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md bg-[#1D4ED8] px-3 text-[12px] font-medium text-white transition hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:bg-[#E4E4E7] disabled:text-[#71717A]"
+              >
+                <Save className="h-3.5 w-3.5" />
+                {isSaving ? 'Saving...' : 'Save'}
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-4">
+              <div>
+                <label
+                  htmlFor={toneSelectId}
+                  className="mb-1.5 block text-[11px] font-semibold tracking-[0.04em] text-[#52525B] uppercase"
                 >
-                  <Save className="h-3.5 w-3.5" />
-                  {isSaving ? 'Saving...' : 'Save'}
-                </button>
+                  Conversation Tone
+                </label>
+                <select
+                  id={toneSelectId}
+                  name={toneSelectId}
+                  value={draft.tone}
+                  onChange={(e) => patchDraft(policy, { tone: e.target.value as BrandTone })}
+                  className="h-9 w-full rounded-md border border-[#E5E5E0] bg-white px-3 text-[13px] text-[#111113] focus:border-[#1D4ED8] focus:outline-none"
+                >
+                  {ALL_TONES.map((tone) => (
+                    <option key={tone} value={tone}>
+                      {BRAND_TONE_LABELS[tone]}
+                    </option>
+                  ))}
+                </select>
+                <p className="mt-1 text-[11px] text-[#71717A]">
+                  {BRAND_TONE_DESCRIPTIONS[draft.tone]}
+                </p>
               </div>
 
-              <div className="mt-4 space-y-4">
-                <div>
-                  <label className="mb-1.5 block text-[11px] font-semibold tracking-[0.06em] text-[#9CA3AF] uppercase">
-                    Conversation Tone
-                  </label>
-                  <select
-                    value={draft.tone}
-                    onChange={(e) => patchDraft(policy, { tone: e.target.value as BrandTone })}
-                    className="w-full rounded-[8px] border border-[#232730] bg-[#0A0B0E] px-3 py-2 text-[13px] text-[#F3F4F6] focus:border-[#3A404D] focus:outline-none"
-                  >
-                    {ALL_TONES.map((tone) => (
-                      <option key={tone} value={tone}>
-                        {BRAND_TONE_LABELS[tone]}
-                      </option>
-                    ))}
-                  </select>
-                  <p className="mt-1 text-[11px] text-[#7D8596]">
-                    {BRAND_TONE_DESCRIPTIONS[draft.tone]}
-                  </p>
-                </div>
-
-                <div>
-                  <p className="mb-1.5 text-[11px] font-semibold tracking-[0.06em] text-[#9CA3AF] uppercase">
-                    Allowed Actions
-                  </p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {ALL_ACTIONS.map((action) => {
-                      const active = draft.allowed_actions.includes(action)
-                      const locked = action === 'opt_out'
-                      return (
-                        <button
-                          key={action}
-                          type="button"
-                          disabled={locked}
-                          onClick={() => toggleAction(policy, action)}
-                          className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
-                            active
-                              ? 'border-[#3A404D] bg-[#1C2028] text-[#F3F4F6]'
-                              : 'border-[#232730] bg-[#0A0B0E] text-[#7D8596] hover:border-[#3A404D] hover:text-[#E5E7EB]'
-                          } ${locked ? 'cursor-not-allowed opacity-85' : 'cursor-pointer'}`}
-                        >
-                          {BRAND_ACTION_LABELS[action]}
-                        </button>
-                      )
-                    })}
-                  </div>
-                </div>
-
-                <div>
-                  <p className="mb-1.5 text-[11px] font-semibold tracking-[0.06em] text-[#9CA3AF] uppercase">
-                    Enabled Languages
-                  </p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {BRAND_LANGUAGE_OPTIONS.map((lang) => {
-                      const active = draft.languages.includes(lang)
-                      return (
-                        <button
-                          key={lang}
-                          type="button"
-                          onClick={() => toggleLanguage(policy, lang)}
-                          className={`cursor-pointer rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
-                            active
-                              ? 'border-[#1E4433] bg-[#0F241A] text-[#6EE7B7]'
-                              : 'border-[#232730] bg-[#0A0B0E] text-[#7D8596] hover:border-[#3A404D] hover:text-[#E5E7EB]'
-                          }`}
-                        >
-                          {getLanguageLabel(lang)}
-                        </button>
-                      )
-                    })}
-                  </div>
+              <div>
+                <p className="mb-1.5 text-[11px] font-semibold tracking-[0.04em] text-[#52525B] uppercase">
+                  Allowed Actions
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {ALL_ACTIONS.map((action) => {
+                    const active = draft.allowed_actions.includes(action)
+                    const locked = action === 'opt_out'
+                    return (
+                      <button
+                        key={action}
+                        type="button"
+                        disabled={locked}
+                        onClick={() => toggleAction(policy, action)}
+                        className={`rounded-md border px-2.5 py-1 text-[11px] font-medium transition ${
+                          active
+                            ? 'border-[#111113] bg-[#111113] text-white'
+                            : 'border-[#E5E5E0] bg-[#F7F7F5] text-[#52525B] hover:border-[#D4D4CE] hover:text-[#111113]'
+                        } ${locked ? 'cursor-not-allowed opacity-75' : 'cursor-pointer'}`}
+                      >
+                        {BRAND_ACTION_LABELS[action]}
+                      </button>
+                    )
+                  })}
                 </div>
               </div>
-            </FocusCard>
-          )
-        })}
-      </div>
+
+              <div>
+                <p className="mb-1.5 text-[11px] font-semibold tracking-[0.04em] text-[#52525B] uppercase">
+                  Enabled Languages
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {BRAND_LANGUAGE_OPTIONS.map((lang) => {
+                    const active = draft.languages.includes(lang)
+                    return (
+                      <button
+                        key={lang}
+                        type="button"
+                        onClick={() => toggleLanguage(policy, lang)}
+                        className={`cursor-pointer rounded-md border px-2.5 py-1 text-[11px] font-medium transition ${
+                          active
+                            ? 'border-[#BFDBFE] bg-[#EFF6FF] text-[#1E40AF]'
+                            : 'border-[#E5E5E0] bg-[#F7F7F5] text-[#52525B] hover:border-[#D4D4CE] hover:text-[#111113]'
+                        }`}
+                      >
+                        {getLanguageLabel(lang)}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            </div>
+          </div>
+        )
+      })}
     </section>
   )
 }

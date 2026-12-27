@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { ArrowRight, CheckCircle2, Copy, KeyRound, ShieldCheck, UserPlus } from 'lucide-react'
-import FocusCard from '../components/FocusCard'
+import { ArrowRight, Check, Copy } from 'lucide-react'
 import PublicNavbar from '../components/PublicNavbar'
 import { useAuth } from '../context/useAuth'
 import type { UserRole } from '../types'
@@ -13,17 +12,17 @@ export default function LoginPage() {
   const navigate = useNavigate()
   const { user, login, register } = useAuth()
   const [tab, setTab] = useState<'login' | 'register'>('login')
-  const [email, setEmail] = useState(DEMO_EMAIL)
-  const [password, setPassword] = useState(DEMO_PASSWORD)
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
   const [fullName, setFullName] = useState('')
   const [role, setRole] = useState<UserRole>('judge')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [copied, setCopied] = useState<string | null>(null)
 
-  const copyText = (label: string, value: string) => {
+  const copyText = (key: string, value: string) => {
     void navigator.clipboard?.writeText(value)
-    setCopied(label)
+    setCopied(key)
     window.setTimeout(() => setCopied(null), 1500)
   }
 
@@ -38,11 +37,11 @@ export default function LoginPage() {
         await register({
           email: email.trim(),
           password,
-          full_name: fullName.trim() || 'Reviewer',
+          full_name: fullName.trim() || 'Operator',
           role,
         })
       }
-      navigate('/ops')
+      navigate('/workspace')
     } catch (err) {
       let msg = err instanceof Error ? err.message : 'Authentication failed'
       try {
@@ -57,7 +56,7 @@ export default function LoginPage() {
     }
   }
 
-  const handleDemoLogin = async () => {
+  const handleDemoSignIn = async () => {
     setBusy(true)
     setError(null)
     setTab('login')
@@ -65,7 +64,7 @@ export default function LoginPage() {
     setPassword(DEMO_PASSWORD)
     try {
       await login({ email: DEMO_EMAIL, password: DEMO_PASSWORD })
-      navigate('/ops')
+      navigate('/workspace')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Demo sign-in failed')
     } finally {
@@ -74,135 +73,67 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#0A0B0E] text-[#F3F4F6]">
+    <div className="min-h-screen bg-[#F7F7F5] text-[#111113]">
       <PublicNavbar />
 
-      <main className="landing-grid mx-auto flex min-h-[calc(100vh-61px)] max-w-[1120px] items-center px-5 py-10">
-        <div className="grid w-full gap-6 lg:grid-cols-12">
-          <div className="hero-rise flex flex-col justify-center space-y-5 lg:col-span-6">
-            <span className="inline-flex w-fit items-center gap-1.5 rounded-full border border-[#1E4433] bg-[#0F241A] px-3 py-1 text-[11px] font-medium text-[#6EE7B7]">
-              <ShieldCheck className="h-3.5 w-3.5" />
-              Backed by Neon PostgreSQL Sessions
-            </span>
-            <h1 className="font-display text-[32px] leading-[1.15] font-bold tracking-[-0.03em] text-[#F3F4F6] sm:text-[38px]">
-              Step into the recovery desk.
+      <main className="mx-auto flex min-h-[calc(100vh-56px)] max-w-[1280px] items-center justify-center px-5 py-10">
+        <div className="page-enter w-full max-w-[420px]">
+          <div className="mb-6 text-center">
+            <h1 className="font-display text-[24px] font-bold tracking-[-0.025em] text-[#111113]">
+              Sign in to Dellivery NDR Ops
             </h1>
-            <p className="max-w-md text-[14px] leading-relaxed text-[#9CA3AF]">
-              Sign in with the premade Judge account or register your own profile stored directly in
-              Neon (`users` & `user_sessions` tables, salted `scrypt` password hashes).
+            <p className="mt-1.5 text-[13px] text-[#52525B]">
+              Access your operations workspace, live customer chat simulator, and resolved ticket
+              archive.
             </p>
-
-            <FocusCard className="space-y-3 p-5">
-              <div className="flex items-center justify-between gap-2">
-                <p className="font-display text-[13px] font-semibold text-[#F3F4F6]">
-                  Premade Judge Account
-                </p>
-                <span className="rounded-full border border-[#1E4433] bg-[#0F241A] px-2 py-0.5 text-[10px] font-medium text-[#6EE7B7]">
-                  Auto-seeded
-                </span>
-              </div>
-              <div className="space-y-2 text-[12px]">
-                <div className="flex items-center justify-between rounded-[8px] border border-[#232730] bg-[#0A0B0E] px-3 py-2">
-                  <span className="text-[#9CA3AF]">Email</span>
-                  <button
-                    type="button"
-                    onClick={() => copyText('email', DEMO_EMAIL)}
-                    className="font-mono-code inline-flex cursor-pointer items-center gap-1.5 text-[#F3F4F6] hover:text-[#6EE7B7]"
-                  >
-                    {DEMO_EMAIL}
-                    {copied === 'email' ? (
-                      <CheckCircle2 className="h-3.5 w-3.5 text-[#6EE7B7]" />
-                    ) : (
-                      <Copy className="h-3 w-3 opacity-60" />
-                    )}
-                  </button>
-                </div>
-                <div className="flex items-center justify-between rounded-[8px] border border-[#232730] bg-[#0A0B0E] px-3 py-2">
-                  <span className="text-[#9CA3AF]">Password</span>
-                  <button
-                    type="button"
-                    onClick={() => copyText('password', DEMO_PASSWORD)}
-                    className="font-mono-code inline-flex cursor-pointer items-center gap-1.5 text-[#F3F4F6] hover:text-[#6EE7B7]"
-                  >
-                    {DEMO_PASSWORD}
-                    {copied === 'password' ? (
-                      <CheckCircle2 className="h-3.5 w-3.5 text-[#6EE7B7]" />
-                    ) : (
-                      <Copy className="h-3 w-3 opacity-60" />
-                    )}
-                  </button>
-                </div>
-              </div>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void handleDemoLogin()}
-                className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-[8px] bg-[#6EE7B7] px-4 py-2 text-[13px] font-semibold text-[#0A0B0E] transition hover:bg-[#9AF0CD] disabled:opacity-50"
-              >
-                <KeyRound className="h-4 w-4" />
-                Use Demo Credentials & Sign In
-              </button>
-            </FocusCard>
-
-            <Link
-              to="/ops"
-              className="inline-flex w-fit items-center gap-1.5 text-[12px] font-medium text-[#9CA3AF] underline decoration-[#3A404D] underline-offset-4 transition hover:text-[#F3F4F6]"
-            >
-              Continue as Guest without signing in
-              <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
           </div>
 
-          <div className="hero-rise lg:col-span-6" style={{ animationDelay: '90ms' }}>
-            <FocusCard className="p-6 sm:p-7">
+          <div className="overflow-hidden rounded-lg border border-[#E5E5E0] bg-white">
+            <div className="p-6">
               {user && (
-                <div className="mb-4 flex items-center justify-between rounded-[10px] border border-[#1E4433] bg-[#0F241A] px-3.5 py-2.5 text-[12px] text-[#6EE7B7]">
-                  <span>
-                    Currently signed in as <strong>{user.full_name}</strong> ({user.email})
+                <div className="mb-4 flex items-center justify-between gap-2 rounded-md border border-[#ABEFC6] bg-[#ECFDF3] px-3 py-2 text-[12px] text-[#067647]">
+                  <span className="truncate">
+                    Signed in as <strong>{user.full_name}</strong>
                   </span>
-                  <Link to="/ops" className="font-semibold underline underline-offset-2">
-                    Go to Ops
+                  <Link to="/workspace" className="shrink-0 font-semibold underline">
+                    Continue
                   </Link>
                 </div>
               )}
 
-              <div className="mb-5 grid grid-cols-2 gap-1 rounded-[10px] border border-[#232730] bg-[#0A0B0E] p-1">
+              <div className="mb-5 grid grid-cols-2 gap-1 rounded-md border border-[#E5E5E0] bg-[#F2F2EE] p-0.5">
                 <button
                   type="button"
                   onClick={() => {
                     setTab('login')
                     setError(null)
                   }}
-                  className={`inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-[8px] py-2 text-[12px] font-medium transition ${
+                  className={`cursor-pointer rounded-[4px] py-1.5 text-[12px] font-medium transition ${
                     tab === 'login'
-                      ? 'bg-[#1C2028] text-[#F3F4F6]'
-                      : 'text-[#7D8596] hover:text-[#F3F4F6]'
+                      ? 'bg-white text-[#111113] shadow-2xs ring-1 ring-[#E5E5E0]'
+                      : 'text-[#52525B] hover:text-[#111113]'
                   }`}
                 >
-                  <KeyRound className="h-3.5 w-3.5" />
                   Sign In
                 </button>
                 <button
                   type="button"
                   onClick={() => {
                     setTab('register')
-                    setEmail('')
-                    setPassword('')
                     setError(null)
                   }}
-                  className={`inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-[8px] py-2 text-[12px] font-medium transition ${
+                  className={`cursor-pointer rounded-[4px] py-1.5 text-[12px] font-medium transition ${
                     tab === 'register'
-                      ? 'bg-[#1C2028] text-[#F3F4F6]'
-                      : 'text-[#7D8596] hover:text-[#F3F4F6]'
+                      ? 'bg-white text-[#111113] shadow-2xs ring-1 ring-[#E5E5E0]'
+                      : 'text-[#52525B] hover:text-[#111113]'
                   }`}
                 >
-                  <UserPlus className="h-3.5 w-3.5" />
                   Create Account
                 </button>
               </div>
 
               {error && (
-                <div className="mb-4 rounded-[8px] border border-[#4D2228] bg-[#241114] px-3.5 py-2.5 text-[12px] text-[#FCA5A5]">
+                <div className="mb-4 rounded-md border border-[#FECDCA] bg-[#FEF3F2] px-3 py-2 text-[12px] text-[#B42318]">
                   {error}
                 </div>
               )}
@@ -211,79 +142,157 @@ export default function LoginPage() {
                 {tab === 'register' && (
                   <>
                     <div>
-                      <label className="mb-1.5 block text-[11px] font-semibold tracking-[0.05em] text-[#9CA3AF] uppercase">
-                        Full Name
+                      <label
+                        htmlFor="auth-full-name"
+                        className="mb-1 block text-[12px] font-medium text-[#111113]"
+                      >
+                        Full name
                       </label>
                       <input
+                        id="auth-full-name"
+                        name="full_name"
                         type="text"
+                        autoComplete="name"
                         required
                         value={fullName}
                         onChange={(e) => setFullName(e.target.value)}
-                        placeholder="e.g. Priya Menon"
-                        className="w-full rounded-[8px] border border-[#232730] bg-[#0A0B0E] px-3 py-2.5 text-[13px] text-[#F3F4F6] placeholder-[#7D8596] focus:border-[#3A404D] focus:outline-none"
+                        placeholder="Priya Menon"
+                        className="h-9 w-full rounded-md border border-[#E5E5E0] bg-white px-3 text-[13px] text-[#111113] placeholder-[#A1A1AA] focus:border-[#1D4ED8] focus:ring-2 focus:ring-[#DBEAFE] focus:outline-none"
                       />
                     </div>
                     <div>
-                      <label className="mb-1.5 block text-[11px] font-semibold tracking-[0.05em] text-[#9CA3AF] uppercase">
-                        Workspace Role
+                      <label
+                        htmlFor="auth-role"
+                        className="mb-1 block text-[12px] font-medium text-[#111113]"
+                      >
+                        Role
                       </label>
                       <select
+                        id="auth-role"
+                        name="role"
                         value={role}
                         onChange={(e) => setRole(e.target.value as UserRole)}
-                        className="w-full rounded-[8px] border border-[#232730] bg-[#0A0B0E] px-3 py-2.5 text-[13px] text-[#F3F4F6] focus:border-[#3A404D] focus:outline-none"
+                        className="h-9 w-full rounded-md border border-[#E5E5E0] bg-white px-3 text-[13px] text-[#111113] focus:border-[#1D4ED8] focus:ring-2 focus:ring-[#DBEAFE] focus:outline-none"
                       >
-                        <option value="judge">Judge / Reviewer</option>
-                        <option value="ops_lead">Ops Desk Lead</option>
-                        <option value="customer">Customer Tester</option>
+                        <option value="judge">Reviewer / Evaluator</option>
+                        <option value="ops_lead">Operations Lead</option>
+                        <option value="customer">Brand Manager</option>
                       </select>
                     </div>
                   </>
                 )}
 
                 <div>
-                  <label className="mb-1.5 block text-[11px] font-semibold tracking-[0.05em] text-[#9CA3AF] uppercase">
-                    Email Address
+                  <label
+                    htmlFor="auth-email"
+                    className="mb-1 block text-[12px] font-medium text-[#111113]"
+                  >
+                    Email address
                   </label>
                   <input
+                    id="auth-email"
+                    name="email"
                     type="email"
+                    autoComplete="email"
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="name@company.com"
-                    className="w-full rounded-[8px] border border-[#232730] bg-[#0A0B0E] px-3 py-2.5 text-[13px] text-[#F3F4F6] placeholder-[#7D8596] focus:border-[#3A404D] focus:outline-none"
+                    className="h-9 w-full rounded-md border border-[#E5E5E0] bg-white px-3 text-[13px] text-[#111113] placeholder-[#A1A1AA] focus:border-[#1D4ED8] focus:ring-2 focus:ring-[#DBEAFE] focus:outline-none"
                   />
                 </div>
 
                 <div>
-                  <label className="mb-1.5 block text-[11px] font-semibold tracking-[0.05em] text-[#9CA3AF] uppercase">
+                  <label
+                    htmlFor="auth-password"
+                    className="mb-1 block text-[12px] font-medium text-[#111113]"
+                  >
                     Password
                   </label>
                   <input
+                    id="auth-password"
+                    name="password"
                     type="password"
+                    autoComplete={tab === 'login' ? 'current-password' : 'new-password'}
                     required
                     minLength={tab === 'register' ? 6 : 1}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder={tab === 'register' ? 'Minimum 6 characters' : 'Enter password'}
-                    className="w-full rounded-[8px] border border-[#232730] bg-[#0A0B0E] px-3 py-2.5 text-[13px] text-[#F3F4F6] placeholder-[#7D8596] focus:border-[#3A404D] focus:outline-none"
+                    className="h-9 w-full rounded-md border border-[#E5E5E0] bg-white px-3 text-[13px] text-[#111113] placeholder-[#A1A1AA] focus:border-[#1D4ED8] focus:ring-2 focus:ring-[#DBEAFE] focus:outline-none"
                   />
                 </div>
 
                 <button
                   type="submit"
                   disabled={busy}
-                  className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-[8px] bg-[#F3F4F6] px-4 py-2.5 text-[13px] font-semibold text-[#0A0B0E] transition hover:bg-white disabled:opacity-50"
+                  className="flex h-9 w-full cursor-pointer items-center justify-center gap-2 rounded-md bg-[#1D4ED8] px-4 text-[13px] font-semibold text-white transition hover:bg-[#1E40AF] disabled:opacity-50"
                 >
                   {busy
-                    ? 'Please wait...'
+                    ? 'Signing in...'
                     : tab === 'login'
-                      ? 'Sign In to Workspace'
-                      : 'Create Neon Account'}
+                      ? 'Sign in to Control Desk'
+                      : 'Create Account'}
                   <ArrowRight className="h-4 w-4" />
                 </button>
               </form>
-            </FocusCard>
+            </div>
+
+            <div className="border-t border-[#E5E5E0] bg-[#F7F7F5] px-6 py-4">
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <span className="font-semibold text-[#52525B]">Demo operator account</span>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleDemoSignIn()}
+                  className="cursor-pointer font-semibold text-[#1D4ED8] hover:underline disabled:opacity-50"
+                >
+                  One-click sign in
+                </button>
+              </div>
+              <div className="mt-2 grid gap-1.5 text-[11px]">
+                <div className="flex items-center justify-between rounded-md border border-[#E5E5E0] bg-white px-2.5 py-1.5">
+                  <span className="text-[#71717A]">Email</span>
+                  <button
+                    type="button"
+                    onClick={() => copyText('email', DEMO_EMAIL)}
+                    className="font-mono-code inline-flex cursor-pointer items-center gap-1.5 text-[#111113] hover:text-[#1D4ED8]"
+                  >
+                    {DEMO_EMAIL}
+                    {copied === 'email' ? (
+                      <Check className="h-3 w-3 text-[#067647]" />
+                    ) : (
+                      <Copy className="h-3 w-3 text-[#71717A]" />
+                    )}
+                  </button>
+                </div>
+                <div className="flex items-center justify-between rounded-md border border-[#E5E5E0] bg-white px-2.5 py-1.5">
+                  <span className="text-[#71717A]">Password</span>
+                  <button
+                    type="button"
+                    onClick={() => copyText('password', DEMO_PASSWORD)}
+                    className="font-mono-code inline-flex cursor-pointer items-center gap-1.5 text-[#111113] hover:text-[#1D4ED8]"
+                  >
+                    {DEMO_PASSWORD}
+                    {copied === 'password' ? (
+                      <Check className="h-3 w-3 text-[#067647]" />
+                    ) : (
+                      <Copy className="h-3 w-3 text-[#71717A]" />
+                    )}
+                  </button>
+                </div>
+              </div>
+            </div>
           </div>
+
+          <p className="mt-5 text-center text-[12px] text-[#71717A]">
+            <Link
+              to="/workspace"
+              className="font-medium text-[#52525B] underline decoration-[#D4D4CE] underline-offset-4 hover:text-[#111113]"
+            >
+              Continue as guest to choose a workspace →
+            </Link>
+          </p>
         </div>
       </main>
     </div>

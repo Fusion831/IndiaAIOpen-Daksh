@@ -1,14 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  ArrowRight,
-  CheckCircle2,
-  Clock,
-  MessageSquare,
+  ChevronDown,
+  MapPin,
   RefreshCw,
   Search,
   Send,
-  ShieldAlert,
   UserCheck,
 } from 'lucide-react'
 import {
@@ -24,7 +21,6 @@ import {
   syncOpenNdrs,
 } from '../api'
 import BrandAvatar from '../components/BrandAvatar'
-import FocusCard from '../components/FocusCard'
 import StatusPill from '../components/StatusPill'
 import { getEventLabel, getLanguageLabel, getReasonLabel } from '../labels'
 import type {
@@ -38,19 +34,10 @@ import type {
   ShipmentFilters,
 } from '../types'
 
-type DetailTab = 'chat' | 'activity' | 'action'
-
-function trackSpot(event: React.MouseEvent<HTMLElement>) {
-  const rect = event.currentTarget.getBoundingClientRect()
-  event.currentTarget.style.setProperty('--mx', `${event.clientX - rect.left}px`)
-  event.currentTarget.style.setProperty('--my', `${event.clientY - rect.top}px`)
-}
-
 export default function ControlTowerPage() {
   const [scope, setScope] = useState<OpsScope>('default')
   const [metrics, setMetrics] = useState<OpsMetrics | null>(null)
   const [resolvedSummary, setResolvedSummary] = useState<ResolvedTicketSummary | null>(null)
-  const [resolvedCount, setResolvedCount] = useState<number>(300)
   const [shipments, setShipments] = useState<OpsShipmentItem[]>([])
   const [totalShipments, setTotalShipments] = useState(0)
   const [facets, setFacets] = useState<OpsFilterFacets>({
@@ -61,9 +48,9 @@ export default function ControlTowerPage() {
   const [filters, setFilters] = useState<ShipmentFilters>({})
   const [selectedAwb, setSelectedAwb] = useState<string | null>(null)
   const [detail, setDetail] = useState<OpsShipmentDetail | null>(null)
-  const [activeTab, setActiveTab] = useState<DetailTab>('chat')
-  const [showTechDetails, setShowTechDetails] = useState(false)
   const [showMaskedChat, setShowMaskedChat] = useState(false)
+  const [showJson, setShowJson] = useState(false)
+  const [overrideOpen, setOverrideOpen] = useState(false)
   const [verifyingTms, setVerifyingTms] = useState(false)
   const [loading, setLoading] = useState(false)
   const [banner, setBanner] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
@@ -86,25 +73,48 @@ export default function ControlTowerPage() {
     setBanner({ kind: 'err', text: err instanceof Error ? err.message : 'Something went wrong' })
   }
 
-  const refreshData = useCallback(async () => {
+  const refreshQueue = useCallback(async () => {
     try {
-      const [m, list, rt] = await Promise.all([
+      const [m, list] = await Promise.all([
         fetchMetrics(scope),
         fetchShipments({ ...filters, scope }),
-        fetchResolvedTickets().catch(() => null),
       ])
       setMetrics(m)
       setShipments(list.items)
       setTotalShipments(list.total)
       setFacets(list.facets)
-      if (rt) {
-        setResolvedCount(rt.summary.total)
-        setResolvedSummary(rt.summary)
-      }
+      setSelectedAwb((prev) => {
+        if (prev && list.items.some((item) => item.awb === prev)) return prev
+        return list.items[0]?.awb ?? null
+      })
     } catch (err) {
       showError(err)
     }
   }, [filters, scope])
+
+  useEffect(() => {
+    void fetchResolvedTickets()
+      .then((res) => setResolvedSummary(res.summary))
+      .catch(() => null)
+  }, [])
+
+  useEffect(() => {
+    void refreshQueue()
+  }, [refreshQueue])
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      void refreshQueue()
+    }, 15000)
+    const onFocus = () => {
+      void refreshQueue()
+    }
+    window.addEventListener('focus', onFocus)
+    return () => {
+      window.clearInterval(id)
+      window.removeEventListener('focus', onFocus)
+    }
+  }, [refreshQueue])
 
   const loadDetail = useCallback(
     async (awb: string, includeTms = false) => {
@@ -122,24 +132,6 @@ export default function ControlTowerPage() {
   )
 
   useEffect(() => {
-    void refreshData()
-  }, [refreshData])
-
-  useEffect(() => {
-    const id = window.setInterval(() => {
-      void refreshData()
-    }, 10000)
-    const onFocus = () => {
-      void refreshData()
-    }
-    window.addEventListener('focus', onFocus)
-    return () => {
-      window.clearInterval(id)
-      window.removeEventListener('focus', onFocus)
-    }
-  }, [refreshData])
-
-  useEffect(() => {
     if (selectedAwb) {
       void loadDetail(selectedAwb, false)
     } else {
@@ -153,7 +145,7 @@ export default function ControlTowerPage() {
     try {
       const res = await syncOpenNdrs(25)
       setBanner({ kind: 'ok', text: `Synced ${res.synced} open delivery issues.` })
-      await refreshData()
+      await refreshQueue()
     } catch (err) {
       showError(err)
     } finally {
@@ -167,8 +159,8 @@ export default function ControlTowerPage() {
     setBanner(null)
     try {
       await startConversation(detail.awb)
-      setBanner({ kind: 'ok', text: `Started customer conversation for ${detail.awb}.` })
-      await Promise.all([refreshData(), loadDetail(detail.awb)])
+      setBanner({ kind: 'ok', text: `Started conversation for ${detail.awb}.` })
+      await Promise.all([refreshQueue(), loadDetail(detail.awb)])
     } catch (err) {
       showError(err)
     } finally {
@@ -185,10 +177,10 @@ export default function ControlTowerPage() {
       setBanner({
         kind: 'ok',
         text: !detail.human_takeover
-          ? `You are now handling ${detail.awb}.`
-          : `Returned ${detail.awb} to the assistant.`,
+          ? `You have taken over ${detail.awb}.`
+          : `Returned ${detail.awb} to the AI assistant.`,
       })
-      await Promise.all([refreshData(), loadDetail(detail.awb)])
+      await Promise.all([refreshQueue(), loadDetail(detail.awb)])
     } catch (err) {
       showError(err)
     } finally {
@@ -206,10 +198,10 @@ export default function ControlTowerPage() {
         kind: 'ok',
         text:
           res.replies.length > 0
-            ? 'Sent 1 gentle reminder to the customer.'
-            : 'Reminder limit reached — flagged for support team.',
+            ? 'Sent 1 reminder to the customer.'
+            : 'Reminder limit reached — flagged for support.',
       })
-      await Promise.all([refreshData(), loadDetail(detail.awb)])
+      await Promise.all([refreshQueue(), loadDetail(detail.awb)])
     } catch (err) {
       showError(err)
     } finally {
@@ -225,7 +217,7 @@ export default function ControlTowerPage() {
     try {
       await sendMessage(detail.awb, messageText.trim(), messageSender)
       setMessageText('')
-      await Promise.all([refreshData(), loadDetail(detail.awb)])
+      await Promise.all([refreshQueue(), loadDetail(detail.awb)])
     } catch (err) {
       showError(err)
     } finally {
@@ -258,11 +250,10 @@ export default function ControlTowerPage() {
       const res = await executeManualAction(detail.awb, payload)
       setBanner({
         kind: res.ok ? 'ok' : 'err',
-        text: res.ok
-          ? 'Delivery update saved successfully.'
-          : res.error ?? 'Could not save delivery update.',
+        text: res.ok ? 'TMS update saved.' : res.error ?? 'Could not save TMS update.',
       })
-      await Promise.all([refreshData(), loadDetail(detail.awb)])
+      if (res.ok) setOverrideOpen(false)
+      await Promise.all([refreshQueue(), loadDetail(detail.awb)])
     } catch (err) {
       showError(err)
     } finally {
@@ -274,19 +265,14 @@ export default function ControlTowerPage() {
   const rtRescued = resolvedSummary?.rescued_count ?? 0
   const rtRto = resolvedSummary?.by_action?.rto?.total ?? 0
   const rtOptOut = resolvedSummary?.by_action?.opt_out?.total ?? 0
-  const rtNeedsTeam = resolvedSummary?.by_action?.no_reply?.total ?? 0
   const rtResolved = rtRescued + rtRto + rtOptOut
-  const totalTracked = (metrics?.total_shipments ?? 0) + rtTotal
   const totalReached = (metrics?.contacted ?? 0) + rtTotal
-  const totalSaved = (metrics?.rescued ?? 0) + rtRescued
-  const totalRto = (metrics?.rto_confirmed ?? 0) + rtRto
-  const totalOptOut = (metrics?.opted_out ?? 0) + rtOptOut
   const totalResolved = (metrics?.resolved ?? 0) + rtResolved
-  const totalNeedsTeam = (metrics?.needs_human ?? 0) + rtNeedsTeam
-  const savedRatePct = totalReached > 0 ? Math.round((totalSaved / totalReached) * 1000) / 10 : 0
-  const totalCostInr = (metrics?.total_cost_inr ?? 0) + (resolvedSummary?.total_cost_inr ?? 0)
-  const costPerSaveInr = totalSaved > 0 ? totalCostInr / totalSaved : 0
-  const medianResolveLabel =
+  const totalSaved = (metrics?.rescued ?? 0) + rtRescued
+  const savedRatePct = totalReached > 0 ? ((totalSaved / totalReached) * 100).toFixed(1) : '0.0'
+  const totalCost = (metrics?.total_cost_inr ?? 0) + (resolvedSummary?.total_cost_inr ?? 0)
+  const costPerSave = totalSaved > 0 ? totalCost / totalSaved : 0
+  const medianResolve =
     metrics?.median_time_to_resolve_minutes != null
       ? `${metrics.median_time_to_resolve_minutes.toFixed(1)}m`
       : resolvedSummary?.median_latency_sec != null
@@ -294,187 +280,148 @@ export default function ControlTowerPage() {
         : '—'
 
   return (
-    <div className="page-enter space-y-5">
+    <div className="page-enter space-y-3">
       {banner && (
         <div
-          className={`fade-in flex items-center justify-between rounded-[10px] border px-4 py-2.5 text-[13px] ${
+          className={`fade-in flex items-center justify-between rounded-md border px-3.5 py-2 text-[12px] ${
             banner.kind === 'ok'
-              ? 'border-[#1E4433] bg-[#0F241A] text-[#6EE7B7]'
-              : 'border-[#4D2228] bg-[#241114] text-[#FCA5A5]'
+              ? 'border-[#ABEFC6] bg-[#ECFDF3] text-[#067647]'
+              : 'border-[#FECDCA] bg-[#FEF3F2] text-[#B42318]'
           }`}
         >
           <span>{banner.text}</span>
           <button
             type="button"
             onClick={() => setBanner(null)}
-            className="cursor-pointer text-[12px] opacity-75 hover:opacity-100"
+            className="cursor-pointer font-medium opacity-75 hover:opacity-100"
           >
             Dismiss
           </button>
         </div>
       )}
 
-      <section className="relative overflow-hidden rounded-[14px] border border-[#232730] bg-[#101216]">
-        <img
-          src="/assets/control-tower-strip.jpg"
-          alt=""
-          className="pointer-events-none absolute inset-0 h-full w-full object-cover object-right opacity-75"
-        />
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#101216] via-[#101216]/90 to-transparent" />
-        <div className="relative flex flex-wrap items-center justify-between gap-5 px-6 py-5">
-          <div className="max-w-lg">
-            <h2 className="font-display text-[22px] font-bold tracking-[-0.025em] text-[#F3F4F6]">
-              Delivery Recovery Desk
-            </h2>
-            <p className="mt-1 text-[13px] text-[#9CA3AF]">
-              Monitor active failed deliveries, step in for human support, or audit every completed
-              conversation.
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#E5E5E0] bg-white px-4 py-2.5">
+        <div className="flex flex-wrap items-center divide-x divide-[#E5E5E0]">
+          <div className="pr-4">
+            <p className="text-[10px] font-semibold tracking-[0.06em] text-[#71717A] uppercase">
+              Contacted
             </p>
+            <p className="font-mono-code text-[16px] font-semibold text-[#111113]">{totalReached}</p>
           </div>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <Link
-              to="/resolved-tickets"
-              className="group inline-flex items-center gap-2 rounded-[10px] bg-[#F3F4F6] px-4 py-2 text-[13px] font-medium text-[#0A0B0E] transition hover:bg-white"
-            >
-              <CheckCircle2 className="h-4 w-4" />
-              Resolved Tickets ({resolvedCount})
-              <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
-            </Link>
-            <button
-              type="button"
-              onClick={() => void handleSync()}
-              disabled={loading}
-              className="inline-flex cursor-pointer items-center gap-2 rounded-[10px] border border-[#3A404D] bg-[#1C2028]/90 px-3.5 py-2 text-[13px] font-medium text-[#F3F4F6] transition hover:bg-[#232833] disabled:opacity-50"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-              Sync New Issues
-            </button>
-          </div>
-        </div>
-      </section>
-
-      <FocusCard className="p-0">
-        <div className="grid grid-cols-2 divide-y divide-[#232730] lg:grid-cols-6 lg:divide-x lg:divide-y-0">
-          <div className="px-5 py-4">
-            <p className="text-[11px] font-semibold tracking-[0.06em] text-[#7D8596] uppercase">
-              Reached
-            </p>
-            <p className="font-mono-code mt-1.5 text-[24px] font-medium tracking-tight text-[#F3F4F6]">
-              {totalReached}
-            </p>
-            <p className="mt-0.5 text-[11px] text-[#7D8596]">of {totalTracked} tracked</p>
-          </div>
-          <div className="px-5 py-4">
-            <p className="text-[11px] font-semibold tracking-[0.06em] text-[#7D8596] uppercase">
+          <div className="px-4">
+            <p className="text-[10px] font-semibold tracking-[0.06em] text-[#71717A] uppercase">
               Resolved
             </p>
-            <p className="font-mono-code mt-1.5 text-[24px] font-medium tracking-tight text-[#F3F4F6]">
+            <p className="font-mono-code text-[16px] font-semibold text-[#111113]">
               {totalResolved}
             </p>
-            <p className="mt-0.5 text-[11px] text-[#7D8596]">
-              {totalSaved} saved · {totalRto} return
-            </p>
           </div>
-          <div className="px-5 py-4">
-            <p className="text-[11px] font-semibold tracking-[0.06em] text-[#7D8596] uppercase">
-              Saved Rate
+          <div className="px-4">
+            <p className="text-[10px] font-semibold tracking-[0.06em] text-[#71717A] uppercase">
+              Rescued %
             </p>
-            <p className="font-mono-code mt-1.5 text-[24px] font-medium tracking-tight text-[#6EE7B7]">
+            <p className="font-mono-code text-[16px] font-semibold text-[#067647]">
               {savedRatePct}%
             </p>
-            <p className="mt-0.5 text-[11px] text-[#7D8596]">{totalSaved} deliveries saved</p>
           </div>
-          <div className="px-5 py-4">
-            <p className="text-[11px] font-semibold tracking-[0.06em] text-[#7D8596] uppercase">
+          <div className="px-4">
+            <p className="text-[10px] font-semibold tracking-[0.06em] text-[#71717A] uppercase">
               Median Resolve
             </p>
-            <p className="font-mono-code mt-1.5 text-[24px] font-medium tracking-tight text-[#F3F4F6]">
-              {medianResolveLabel}
+            <p className="font-mono-code text-[16px] font-semibold text-[#111113]">
+              {medianResolve}
             </p>
-            <p className="mt-0.5 text-[11px] text-[#7D8596]">target under 120m</p>
           </div>
-          <div className="px-5 py-4">
-            <p className="text-[11px] font-semibold tracking-[0.06em] text-[#7D8596] uppercase">
-              Needs Team
+          <div className="pl-4">
+            <p className="text-[10px] font-semibold tracking-[0.06em] text-[#71717A] uppercase">
+              Cost / Rescue
             </p>
-            <p
-              className={`font-mono-code mt-1.5 text-[24px] font-medium tracking-tight ${
-                totalNeedsTeam > 0 ? 'text-[#FCA5A5]' : 'text-[#F3F4F6]'
-              }`}
-            >
-              {totalNeedsTeam}
+            <p className="font-mono-code text-[16px] font-semibold text-[#111113]">
+              ₹{costPerSave.toFixed(3)}
             </p>
-            <p className="mt-0.5 text-[11px] text-[#7D8596]">{totalOptOut} unsubscribed</p>
-          </div>
-          <div className="px-5 py-4">
-            <p className="text-[11px] font-semibold tracking-[0.06em] text-[#7D8596] uppercase">
-              Cost / Save
-            </p>
-            <p className="font-mono-code mt-1.5 text-[24px] font-medium tracking-tight text-[#F3F4F6]">
-              ₹{costPerSaveInr.toFixed(2)}
-            </p>
-            <p className="mt-0.5 text-[11px] text-[#7D8596]">target under ₹10</p>
           </div>
         </div>
-      </FocusCard>
 
-      <section className="grid gap-5 lg:grid-cols-12">
-        <div className="flex flex-col overflow-hidden rounded-[14px] border border-[#232730] bg-[#101216] lg:col-span-5">
-          <div className="border-b border-[#232730] p-3.5">
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-0.5 rounded-[8px] border border-[#232730] bg-[#0A0B0E] p-0.5 text-[11px]">
+        <div className="flex items-center gap-2">
+          <Link
+            to="/resolved-tickets"
+            className="inline-flex h-8 items-center rounded-md border border-[#E5E5E0] bg-white px-3 text-[12px] font-medium text-[#111113] transition hover:bg-[#F7F7F5]"
+          >
+            Resolved ({rtTotal || 300})
+          </Link>
+          <button
+            type="button"
+            onClick={() => void handleSync()}
+            disabled={loading}
+            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md bg-[#1D4ED8] px-3 text-[12px] font-medium text-white transition hover:bg-[#1E40AF] disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+            Sync Now
+          </button>
+        </div>
+      </div>
+
+      <section className="grid grid-cols-1 overflow-hidden rounded-lg border border-[#E5E5E0] bg-white lg:h-[calc(100vh-164px)] lg:min-h-[540px] lg:grid-cols-12">
+        <div className="flex min-h-0 flex-col border-b border-[#E5E5E0] lg:col-span-3 lg:border-r lg:border-b-0">
+          <div className="space-y-2 border-b border-[#E5E5E0] bg-[#F7F7F5] p-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="inline-flex rounded-md border border-[#E5E5E0] bg-[#ECECE8] p-0.5 text-[11px]">
                 <button
                   type="button"
-                  onClick={() => {
-                    setScope('default')
-                    setSelectedAwb(null)
-                  }}
-                  className={`cursor-pointer rounded-[6px] px-2.5 py-1 font-medium transition ${
+                  onClick={() => setScope('default')}
+                  className={`cursor-pointer rounded-[4px] px-2 py-0.5 font-medium transition ${
                     scope === 'default'
-                      ? 'bg-[#1C2028] text-[#F3F4F6]'
-                      : 'text-[#7D8596] hover:text-[#F3F4F6]'
+                      ? 'bg-white text-[#111113] ring-1 ring-[#E5E5E0]'
+                      : 'text-[#52525B]'
                   }`}
                 >
-                  Live Queue
+                  Live
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    setScope('all')
-                    setSelectedAwb(null)
-                  }}
-                  className={`cursor-pointer rounded-[6px] px-2.5 py-1 font-medium transition ${
+                  onClick={() => setScope('all')}
+                  className={`cursor-pointer rounded-[4px] px-2 py-0.5 font-medium transition ${
                     scope === 'all'
-                      ? 'bg-[#1C2028] text-[#F3F4F6]'
-                      : 'text-[#7D8596] hover:text-[#F3F4F6]'
+                      ? 'bg-white text-[#111113] ring-1 ring-[#E5E5E0]'
+                      : 'text-[#52525B]'
                   }`}
                 >
-                  All Activity
+                  All
                 </button>
               </div>
-              <span className="font-mono-code text-[11px] text-[#7D8596]">
-                {totalShipments} {totalShipments === 1 ? 'item' : 'items'}
+              <span className="font-mono-code text-[11px] text-[#71717A]">
+                {totalShipments} items
               </span>
             </div>
 
             <div className="relative">
-              <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[#7D8596]" />
+              <label htmlFor="ops-queue-search" className="sr-only">
+                Search shipments
+              </label>
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[#71717A]" />
               <input
+                id="ops-queue-search"
+                name="search"
                 type="text"
                 value={filters.search ?? ''}
                 onChange={(e) => setFilters((f) => ({ ...f, search: e.target.value || undefined }))}
-                placeholder="Search AWB, brand, or customer..."
-                className="w-full rounded-[8px] border border-[#232730] bg-[#0A0B0E] py-2 pr-3 pl-8.5 text-[12px] text-[#F3F4F6] placeholder-[#7D8596] transition focus:border-[#3A404D] focus:outline-none"
+                placeholder="Search AWB, brand..."
+                className="h-8 w-full rounded-md border border-[#E5E5E0] bg-white pr-2.5 pl-8 text-[12px] text-[#111113] placeholder-[#A1A1AA] focus:border-[#1D4ED8] focus:outline-none"
               />
             </div>
 
-            <div className="mt-2.5 grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-1.5">
+              <label htmlFor="ops-filter-reason" className="sr-only">
+                Filter by reason
+              </label>
               <select
+                id="ops-filter-reason"
+                name="reason_code"
                 value={filters.reason_code ?? ''}
                 onChange={(e) =>
                   setFilters((f) => ({ ...f, reason_code: e.target.value || undefined }))
                 }
-                className="rounded-[8px] border border-[#232730] bg-[#0A0B0E] px-2.5 py-1.5 text-[12px] text-[#E5E7EB] focus:border-[#3A404D] focus:outline-none"
+                className="h-7 rounded-md border border-[#E5E5E0] bg-white px-2 text-[11px] text-[#3F3F46] focus:border-[#1D4ED8] focus:outline-none"
               >
                 <option value="">All reasons</option>
                 {facets.reason_codes.map((r) => (
@@ -483,10 +430,16 @@ export default function ControlTowerPage() {
                   </option>
                 ))}
               </select>
+
+              <label htmlFor="ops-filter-brand" className="sr-only">
+                Filter by brand
+              </label>
               <select
+                id="ops-filter-brand"
+                name="brand"
                 value={filters.brand ?? ''}
                 onChange={(e) => setFilters((f) => ({ ...f, brand: e.target.value || undefined }))}
-                className="rounded-[8px] border border-[#232730] bg-[#0A0B0E] px-2.5 py-1.5 text-[12px] text-[#E5E7EB] focus:border-[#3A404D] focus:outline-none"
+                className="h-7 rounded-md border border-[#E5E5E0] bg-white px-2 text-[11px] text-[#3F3F46] focus:border-[#1D4ED8] focus:outline-none"
               >
                 <option value="">All brands</option>
                 {facets.brands.map((b) => (
@@ -497,8 +450,13 @@ export default function ControlTowerPage() {
               </select>
             </div>
 
-            <label className="mt-2.5 flex cursor-pointer items-center gap-2 text-[12px] text-[#9CA3AF]">
+            <label
+              htmlFor="ops-filter-takeover"
+              className="flex cursor-pointer items-center gap-1.5 text-[11px] text-[#52525B]"
+            >
               <input
+                id="ops-filter-takeover"
+                name="human_takeover"
                 type="checkbox"
                 checked={Boolean(filters.human_takeover)}
                 onChange={(e) =>
@@ -507,60 +465,48 @@ export default function ControlTowerPage() {
                     human_takeover: e.target.checked ? true : undefined,
                   }))
                 }
-                className="rounded border-[#3A404D] bg-[#0A0B0E] accent-[#F3F4F6]"
+                className="accent-[#1D4ED8]"
               />
-              Support takeovers only
+              Takeovers only
             </label>
           </div>
 
-          <div className="max-h-[540px] divide-y divide-[#1E222A] overflow-y-auto">
+          <div className="max-h-[420px] flex-1 divide-y divide-[#E5E5E0] overflow-y-auto lg:max-h-none">
             {shipments.length === 0 ? (
-              <div className="px-5 py-14 text-center">
-                <p className="text-[13px] font-medium text-[#E5E7EB]">No delivery issues found</p>
-                <p className="mt-1 text-[12px] text-[#7D8596]">
-                  Click <strong className="text-[#9CA3AF]">Sync New Issues</strong> to pull open
-                  items, or switch to <strong className="text-[#9CA3AF]">All Activity</strong>.
-                </p>
+              <div className="px-4 py-12 text-center text-[12px] text-[#71717A]">
+                No shipments in queue. Click <strong className="text-[#111113]">Sync Now</strong>.
               </div>
             ) : (
               shipments.map((item) => {
-                const selected = selectedAwb === item.awb
+                const active = selectedAwb === item.awb
                 return (
                   <button
                     key={`${item.awb}-${item.updated_at}`}
                     type="button"
-                    onMouseMove={trackSpot}
                     onClick={() => setSelectedAwb(item.awb)}
-                    className={`focus-row-surface flex w-full cursor-pointer flex-col gap-2 px-4 py-3.5 text-left ${
-                      selected
-                        ? 'bg-[#1C2028]'
-                        : 'bg-[#101216] hover:bg-[#15181E]'
+                    className={`relative flex w-full cursor-pointer flex-col gap-1.5 px-3 py-2.5 text-left transition-colors ${
+                      active ? 'bg-[#EFF6FF]' : 'bg-white hover:bg-[#F7F7F5]'
                     }`}
                   >
-                    {selected && (
-                      <span className="pointer-events-none absolute top-2 bottom-2 left-0 w-[2px] rounded-r-full bg-[#F3F4F6]" />
+                    {active && (
+                      <span className="absolute top-0 bottom-0 left-0 w-[3px] bg-[#1D4ED8]" />
                     )}
-                    <div className="relative z-[1] flex items-start justify-between gap-2.5">
-                      <div className="flex min-w-0 items-center gap-2.5">
-                        <BrandAvatar brand={item.brand} size="sm" />
-                        <div className="min-w-0">
-                          <p className="font-mono-code truncate text-[12px] font-medium text-[#F3F4F6]">
-                            {item.awb}
-                          </p>
-                          <p className="truncate text-[11px] text-[#9CA3AF]">
-                            {getReasonLabel(item.reason_code)}
-                          </p>
-                        </div>
-                      </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono-code truncate text-[12px] font-semibold text-[#111113]">
+                        {item.awb}
+                      </span>
                       <StatusPill status={item.status} />
                     </div>
-                    <div className="relative z-[1] flex items-center justify-between text-[11px] text-[#7D8596]">
-                      <span className="truncate">
-                        {item.customer_name ?? 'Customer'} · {item.brand ?? 'Brand'}
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-[#52525B]">
+                      <span className="truncate font-medium">{item.brand ?? 'Brand'}</span>
+                      <span className="font-mono-code shrink-0 text-[10px] text-[#71717A]">
+                        Attempt 1/2
                       </span>
-                      <span className="shrink-0">
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-[#71717A]">
+                      <span className="truncate">{getReasonLabel(item.reason_code)}</span>
+                      <span className="shrink-0 rounded-md border border-[#E5E5E0] bg-[#F7F7F5] px-1.5 py-0.5 text-[10px] font-medium text-[#52525B]">
                         {getLanguageLabel(item.language)}
-                        {item.human_takeover ? ' · Takeover' : ''}
                       </span>
                     </div>
                   </button>
@@ -570,442 +516,448 @@ export default function ControlTowerPage() {
           </div>
         </div>
 
-        <div className="lg:col-span-7">
+        <div className="flex min-h-0 flex-col border-b border-[#E5E5E0] lg:col-span-5 lg:border-r lg:border-b-0">
           {!detail ? (
-            <div className="flex h-full min-h-[460px] flex-col items-center justify-center rounded-[14px] border border-[#232730] bg-[#101216] px-8 py-12 text-center">
-              <img
-                src="/assets/empty-desk-emblem.jpg"
-                alt=""
-                className="h-32 w-32 rounded-[14px] object-cover opacity-95"
-              />
-              <h3 className="font-display mt-5 text-[16px] font-semibold text-[#F3F4F6]">
-                Select a delivery issue
-              </h3>
-              <p className="mt-1.5 max-w-sm text-[13px] text-[#7D8596]">
-                Pick any shipment on the left to inspect its chat history, take over as a support
-                agent, or verify updates.
-              </p>
-              <Link
-                to="/resolved-tickets"
-                className="mt-5 inline-flex items-center gap-1.5 text-[13px] font-medium text-[#E5E7EB] underline decoration-[#3A404D] underline-offset-4 transition hover:text-white hover:decoration-white"
-              >
-                Browse all {resolvedCount} resolved tickets
-                <ArrowRight className="h-3.5 w-3.5" />
-              </Link>
+            <div className="flex flex-1 items-center justify-center p-8 text-center text-[13px] text-[#71717A]">
+              Select a shipment from the queue to view its conversation.
             </div>
           ) : (
-            <div className="fade-in overflow-hidden rounded-[14px] border border-[#232730] bg-[#101216]">
-              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#232730] px-5 py-4">
-                <div className="flex items-center gap-3">
-                  <BrandAvatar brand={detail.brand} size="lg" />
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="font-mono-code text-[15px] font-medium text-[#F3F4F6]">
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E5E0] bg-white px-4 py-2.5">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <BrandAvatar brand={detail.brand} size="md" />
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono-code truncate text-[13px] font-semibold text-[#111113]">
                         {detail.awb}
-                      </h3>
+                      </span>
                       <StatusPill status={detail.status} />
-                      {detail.human_takeover && (
-                        <span className="rounded-full border border-[#4A3B1E] bg-[#241D0F] px-2 py-0.5 text-[10px] font-medium text-[#FCD34D]">
-                          Support active
-                        </span>
-                      )}
                     </div>
-                    <p className="mt-1 text-[12px] text-[#9CA3AF]">
-                      {detail.brand ?? 'Brand'} · {getReasonLabel(detail.reason_code)} ·{' '}
-                      {getLanguageLabel(detail.language)}
-                      {detail.cod_amount ? ` · ₹${detail.cod_amount} COD` : ''}
+                    <p className="truncate text-[11px] text-[#71717A]">
+                      {detail.customer_name ?? 'Customer'} · {getLanguageLabel(detail.language)}
                     </p>
                   </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  {!detail.conversation_id && (
-                    <button
-                      type="button"
-                      onClick={() => void handleStartChat()}
-                      disabled={loading}
-                      className="cursor-pointer rounded-[8px] bg-[#F3F4F6] px-3 py-1.5 text-[12px] font-medium text-[#0A0B0E] transition hover:bg-white disabled:opacity-50"
-                    >
-                      Start Chat
-                    </button>
-                  )}
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowMaskedChat((v) => !v)}
+                    className={`h-7 cursor-pointer rounded-md border px-2 text-[11px] font-medium transition ${
+                      showMaskedChat
+                        ? 'border-[#BFDBFE] bg-[#EFF6FF] text-[#1E40AF]'
+                        : 'border-[#E5E5E0] bg-white text-[#52525B] hover:text-[#111113]'
+                    }`}
+                  >
+                    {showMaskedChat ? 'Masked Log: ON' : 'Masked Log'}
+                  </button>
                   <button
                     type="button"
                     onClick={() => void handleToggleTakeover()}
                     disabled={loading}
-                    className={`inline-flex cursor-pointer items-center gap-1.5 rounded-[8px] border px-3 py-1.5 text-[12px] font-medium transition disabled:opacity-50 ${
+                    className={`inline-flex h-7 cursor-pointer items-center gap-1 rounded-md px-2.5 text-[11px] font-medium transition disabled:opacity-50 ${
                       detail.human_takeover
-                        ? 'border-[#1E4433] bg-[#0F241A] text-[#6EE7B7]'
-                        : 'border-[#3A404D] bg-[#1C2028] text-[#F3F4F6] hover:bg-[#242934]'
+                        ? 'border border-[#FEDF89] bg-[#FFFAEB] text-[#B54708]'
+                        : 'bg-[#111113] text-white hover:bg-[#27272A]'
                     }`}
                   >
-                    <UserCheck className="h-3.5 w-3.5" />
-                    {detail.human_takeover ? 'Return to Assistant' : 'Take Over Chat'}
+                    <UserCheck className="h-3 w-3" />
+                    {detail.human_takeover ? 'Release Takeover' : 'Take Over'}
                   </button>
+                </div>
+              </div>
+
+              <div className="min-h-[260px] flex-1 space-y-2.5 overflow-y-auto bg-[#F7F7F5] p-4">
+                {detail.messages.length === 0 ? (
+                  <div className="flex h-full flex-col items-center justify-center gap-3 py-10 text-center">
+                    <p className="text-[13px] text-[#52525B]">No messages yet for this shipment.</p>
+                    <button
+                      type="button"
+                      onClick={() => void handleStartChat()}
+                      disabled={loading}
+                      className="cursor-pointer rounded-md bg-[#1D4ED8] px-3.5 py-1.5 text-[12px] font-medium text-white hover:bg-[#1E40AF] disabled:opacity-50"
+                    >
+                      Start Outreach Chat
+                    </button>
+                  </div>
+                ) : (
+                  detail.messages.map((msg) => {
+                    const isCustomer = msg.role === 'customer'
+                    const isHuman = msg.role === 'ops_human'
+                    const body = showMaskedChat ? msg.masked_content : msg.content
+                    return (
+                      <div
+                        key={msg.id}
+                        className={`bubble-in flex ${isCustomer ? 'justify-start' : 'justify-end'}`}
+                      >
+                        <div
+                          className={`max-w-[84%] rounded-lg border px-3 py-2 text-[13px] leading-snug ${
+                            isCustomer
+                              ? 'border-[#E5E5E0] bg-white text-[#111113]'
+                              : isHuman
+                                ? 'border-[#FEDF89] bg-[#FFFAEB] text-[#111113]'
+                                : 'border-[#BFDBFE] bg-[#EFF6FF] text-[#111113]'
+                          }`}
+                        >
+                          <p className="mb-0.5 text-[10px] font-semibold tracking-[0.04em] text-[#71717A] uppercase">
+                            {isCustomer ? 'Customer' : isHuman ? 'Ops Human' : 'AI Agent'}
+                            {showMaskedChat ? ' · Masked' : ''}
+                          </p>
+                          <p className="whitespace-pre-wrap">{body}</p>
+                        </div>
+                      </div>
+                    )
+                  })
+                )}
+              </div>
+
+              <form
+                onSubmit={(e) => void handleSendMessage(e)}
+                className="flex items-center gap-2 border-t border-[#E5E5E0] bg-white p-3"
+              >
+                <label htmlFor="ops-msg-sender" className="sr-only">
+                  Reply sender role
+                </label>
+                <select
+                  id="ops-msg-sender"
+                  name="sender"
+                  value={messageSender}
+                  onChange={(e) => setMessageSender(e.target.value as 'ops_human' | 'customer')}
+                  className="h-9 rounded-md border border-[#E5E5E0] bg-[#F7F7F5] px-2 text-[12px] text-[#111113] focus:border-[#1D4ED8] focus:outline-none"
+                >
+                  <option value="ops_human">Ops Human</option>
+                  <option value="customer">Customer</option>
+                </select>
+                <label htmlFor="ops-msg-input" className="sr-only">
+                  Message text
+                </label>
+                <input
+                  id="ops-msg-input"
+                  name="message"
+                  type="text"
+                  value={messageText}
+                  onChange={(e) => setMessageText(e.target.value)}
+                  placeholder="Write a reply..."
+                  className="h-9 min-w-0 flex-1 rounded-md border border-[#E5E5E0] bg-white px-3 text-[13px] text-[#111113] placeholder-[#A1A1AA] focus:border-[#1D4ED8] focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={loading || !messageText.trim()}
+                  className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-md bg-[#1D4ED8] px-3 text-[12px] font-medium text-white hover:bg-[#1E40AF] disabled:opacity-50"
+                >
+                  <Send className="h-3.5 w-3.5" />
+                  Send
+                </button>
+              </form>
+            </>
+          )}
+        </div>
+
+        <div className="flex min-h-0 flex-col overflow-y-auto bg-white lg:col-span-4">
+          {!detail ? (
+            <div className="flex flex-1 items-center justify-center p-8 text-center text-[13px] text-[#71717A]">
+              Shipment metadata and audit timeline appear here.
+            </div>
+          ) : (
+            <div className="divide-y divide-[#E5E5E0]">
+              <div className="space-y-3 p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="font-mono-code text-[10px] font-semibold tracking-[0.08em] text-[#71717A] uppercase">
+                    Shipment Details
+                  </p>
                   {detail.conversation_id && (
                     <button
                       type="button"
                       onClick={() => void handleReminder()}
                       disabled={loading}
-                      className="cursor-pointer rounded-[8px] border border-[#232730] bg-[#15181E] px-3 py-1.5 text-[12px] font-medium text-[#E5E7EB] transition hover:border-[#3A404D] disabled:opacity-50"
+                      className="cursor-pointer text-[11px] font-medium text-[#1D4ED8] hover:underline disabled:opacity-50"
                     >
                       Send Reminder
                     </button>
                   )}
                 </div>
-              </div>
 
-              <div className="flex gap-1 border-b border-[#232730] px-5">
-                {(
-                  [
-                    { id: 'chat', label: 'Conversation', icon: MessageSquare },
-                    { id: 'activity', label: 'Activity Log', icon: Clock },
-                    { id: 'action', label: 'Manual Update', icon: ShieldAlert },
-                  ] as const
-                ).map((tab) => {
-                  const Icon = tab.icon
-                  const active = activeTab === tab.id
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => setActiveTab(tab.id)}
-                      className={`relative inline-flex cursor-pointer items-center gap-1.5 px-3 py-3 text-[12px] font-medium transition ${
-                        active ? 'text-[#F3F4F6]' : 'text-[#7D8596] hover:text-[#E5E7EB]'
-                      }`}
-                    >
-                      <Icon className="h-3.5 w-3.5" />
-                      {tab.label}
-                      {active && (
-                        <span className="absolute right-0 bottom-0 left-0 h-[2px] rounded-full bg-[#F3F4F6]" />
-                      )}
-                    </button>
-                  )
-                })}
-              </div>
-
-              {activeTab === 'chat' && (
-                <div className="flex flex-col">
-                  <div className="flex items-center justify-between gap-2 border-b border-[#232730] bg-[#14171D] px-4 py-2 text-[11px]">
-                    <span className="text-[#7D8596]">
-                      {showMaskedChat
-                        ? 'Showing PII-masked text sent to LLM prompts & logs (M6)'
-                        : 'Showing live customer conversation'}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setShowMaskedChat((v) => !v)}
-                      className={`cursor-pointer rounded-[6px] border px-2.5 py-1 font-medium transition ${
-                        showMaskedChat
-                          ? 'border-[#1E4433] bg-[#0F241A] text-[#6EE7B7]'
-                          : 'border-[#232730] bg-[#0A0B0E] text-[#9CA3AF] hover:text-[#F3F4F6]'
-                      }`}
-                    >
-                      {showMaskedChat ? 'PII Masked View: ON' : 'Show Masked LLM View'}
-                    </button>
+                <div className="grid grid-cols-2 gap-2.5 text-[12px]">
+                  <div className="rounded-md border border-[#E5E5E0] bg-[#F7F7F5] px-2.5 py-2">
+                    <p className="text-[10px] text-[#71717A]">Brand</p>
+                    <p className="font-semibold text-[#111113]">{detail.brand ?? '—'}</p>
                   </div>
-                  <div className="chat-surface max-h-[380px] min-h-[280px] space-y-3 overflow-y-auto p-5">
-                    {detail.messages.length === 0 ? (
-                      <p className="py-12 text-center text-[13px] text-[#7D8596]">
-                        No messages yet. Click Start Chat to reach out to the customer.
-                      </p>
-                    ) : (
-                      detail.messages.map((msg) => {
-                        const isCustomer = msg.role === 'customer'
-                        const isHuman = msg.role === 'ops_human'
-                        const bodyText = showMaskedChat ? msg.masked_content : msg.content
-                        return (
-                          <div
-                            key={msg.id}
-                            className={`bubble-in flex ${isCustomer ? 'justify-end' : 'justify-start'}`}
-                          >
-                            <div
-                              className={`max-w-[82%] rounded-[14px] px-3.5 py-2.5 text-[13px] leading-relaxed ${
-                                isCustomer
-                                  ? 'rounded-br-[4px] border border-[#1E4433] bg-[#10291F] text-[#ECFDF5]'
-                                  : isHuman
-                                    ? 'rounded-bl-[4px] border border-[#4A3B1E] bg-[#241D0F] text-[#FEF3C7]'
-                                    : 'rounded-bl-[4px] border border-[#232730] bg-[#181C24] text-[#E5E7EB]'
-                              }`}
-                            >
-                              <p className="mb-0.5 text-[10px] font-semibold tracking-[0.06em] text-[#9CA3AF] uppercase">
-                                {isCustomer ? 'Customer' : isHuman ? 'Support Agent' : 'Assistant'}
-                                {showMaskedChat ? ' · MASKED' : ''}
-                              </p>
-                              <p className="whitespace-pre-wrap">{bodyText}</p>
-                            </div>
-                          </div>
-                        )
-                      })
-                    )}
-                  </div>
-                  <form
-                    onSubmit={(e) => void handleSendMessage(e)}
-                    className="flex flex-wrap items-center gap-2 border-t border-[#232730] bg-[#101216] p-3.5"
-                  >
-                    <select
-                      value={messageSender}
-                      onChange={(e) =>
-                        setMessageSender(e.target.value as 'ops_human' | 'customer')
-                      }
-                      className="rounded-[8px] border border-[#232730] bg-[#0A0B0E] px-2.5 py-2 text-[12px] text-[#E5E7EB] focus:border-[#3A404D] focus:outline-none"
-                    >
-                      <option value="ops_human">Reply as Support</option>
-                      <option value="customer">Test as Customer</option>
-                    </select>
-                    <input
-                      type="text"
-                      value={messageText}
-                      onChange={(e) => setMessageText(e.target.value)}
-                      placeholder="Write a message..."
-                      className="min-w-[180px] flex-1 rounded-[8px] border border-[#232730] bg-[#0A0B0E] px-3 py-2 text-[13px] text-[#F3F4F6] placeholder-[#7D8596] focus:border-[#3A404D] focus:outline-none"
-                    />
-                    <button
-                      type="submit"
-                      disabled={loading || !messageText.trim()}
-                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-[8px] bg-[#F3F4F6] px-3.5 py-2 text-[12px] font-medium text-[#0A0B0E] transition hover:bg-white disabled:opacity-50"
-                    >
-                      <Send className="h-3.5 w-3.5" />
-                      Send
-                    </button>
-                  </form>
-                </div>
-              )}
-
-              {activeTab === 'activity' && (
-                <div className="space-y-3 p-5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-[12px] text-[#9CA3AF]">
-                      Chronological record for this shipment.
+                  <div className="rounded-md border border-[#E5E5E0] bg-[#F7F7F5] px-2.5 py-2">
+                    <p className="text-[10px] text-[#71717A]">COD Value</p>
+                    <p className="font-mono-code font-semibold text-[#111113]">
+                      {detail.cod_amount ? `₹${detail.cod_amount}` : 'Prepaid'}
                     </p>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setShowTechDetails((v) => !v)}
-                        className="cursor-pointer rounded-[8px] border border-[#232730] px-2.5 py-1 text-[11px] text-[#9CA3AF] transition hover:text-[#F3F4F6]"
-                      >
-                        {showTechDetails ? 'Hide technical details' : 'Show technical details'}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={verifyingTms}
-                        onClick={() => void loadDetail(detail.awb, true)}
-                        className="cursor-pointer rounded-[8px] border border-[#3A404D] bg-[#1C2028] px-2.5 py-1 text-[11px] font-medium text-[#F3F4F6] transition hover:bg-[#242934] disabled:opacity-50"
-                      >
-                        {verifyingTms ? 'Verifying...' : 'Verify in Delivery System'}
-                      </button>
+                  </div>
+                  <div className="col-span-2 rounded-md border border-[#E5E5E0] bg-[#F7F7F5] px-2.5 py-2">
+                    <p className="flex items-center gap-1 text-[10px] text-[#71717A]">
+                      <MapPin className="h-3 w-3" />
+                      Delivery Address
+                    </p>
+                    <p className="mt-0.5 text-[12px] text-[#111113]">
+                      {[
+                        detail.address.line1,
+                        detail.address.landmark,
+                        detail.address.city,
+                        detail.address.pincode,
+                      ]
+                        .filter(Boolean)
+                        .join(', ') || 'No address on file'}
+                    </p>
+                    <div className="mt-1.5 flex items-center gap-2 text-[11px]">
+                      <span className="font-mono-code text-[#52525B]">
+                        Phone: {detail.customer_phone_masked ?? '—'}
+                      </span>
+                      {typeof detail.address.pincode === 'string' &&
+                        detail.address.pincode.length === 6 && (
+                          <span className="rounded-md border border-[#ABEFC6] bg-[#ECFDF3] px-1.5 py-0.5 text-[10px] font-medium text-[#067647]">
+                            {detail.address.pincode}
+                          </span>
+                        )}
                     </div>
                   </div>
-                  <div className="max-h-[380px] divide-y divide-[#232730] overflow-y-auto rounded-[10px] border border-[#232730] bg-[#15181E]">
-                    {detail.local_events.map((ev) => (
-                      <div key={ev.id} className="px-3.5 py-2.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-[12px] font-medium text-[#F3F4F6]">
-                            {getEventLabel(ev.event_type)}
-                          </span>
-                          <span className="font-mono-code text-[11px] text-[#7D8596]">
-                            {new Date(ev.occurred_at).toLocaleTimeString()}
-                          </span>
+                </div>
+
+                <div className="rounded-md border border-[#E5E5E0]">
+                  <button
+                    type="button"
+                    onClick={() => setOverrideOpen((v) => !v)}
+                    className="flex w-full cursor-pointer items-center justify-between px-3 py-2 text-[12px] font-medium text-[#111113] hover:bg-[#F7F7F5]"
+                  >
+                    <span>Manual Override</span>
+                    <ChevronDown
+                      className={`h-3.5 w-3.5 text-[#71717A] transition-transform ${
+                        overrideOpen ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+                  {overrideOpen && (
+                    <form
+                      onSubmit={(e) => void handleManualAction(e)}
+                      className="space-y-2 border-t border-[#E5E5E0] bg-[#F7F7F5] p-3"
+                    >
+                      <label htmlFor="ops-override-action" className="sr-only">
+                        Override action
+                      </label>
+                      <select
+                        id="ops-override-action"
+                        name="action"
+                        value={actionType}
+                        onChange={(e) =>
+                          setActionType(e.target.value as ManualActionPayload['action'])
+                        }
+                        className="h-8 w-full rounded-md border border-[#E5E5E0] bg-white px-2 text-[12px] text-[#111113]"
+                      >
+                        <option value="reattempt">Reschedule delivery</option>
+                        <option value="address">Update address</option>
+                        <option value="prepaid">Switch to prepaid</option>
+                        <option value="rto">Confirm RTO</option>
+                        <option value="opt_out">Opt out (STOP)</option>
+                      </select>
+
+                      {actionType === 'reattempt' && (
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <input
+                            id="ops-reattempt-date"
+                            name="date"
+                            type="date"
+                            required
+                            value={reattemptDate}
+                            onChange={(e) => setReattemptDate(e.target.value)}
+                            aria-label="Reattempt date"
+                            className="h-8 rounded-md border border-[#E5E5E0] bg-white px-2 text-[12px]"
+                          />
+                          <select
+                            id="ops-reattempt-slot"
+                            name="slot"
+                            value={reattemptSlot}
+                            onChange={(e) =>
+                              setReattemptSlot(
+                                e.target.value as 'morning' | 'afternoon' | 'evening',
+                              )
+                            }
+                            aria-label="Reattempt slot"
+                            className="h-8 rounded-md border border-[#E5E5E0] bg-white px-2 text-[12px]"
+                          >
+                            <option value="morning">Morning</option>
+                            <option value="afternoon">Afternoon</option>
+                            <option value="evening">Evening</option>
+                          </select>
+                          <input
+                            id="ops-reattempt-note"
+                            name="note"
+                            type="text"
+                            value={note}
+                            onChange={(e) => setNote(e.target.value)}
+                            placeholder="Courier note (optional)"
+                            className="col-span-2 h-8 rounded-md border border-[#E5E5E0] bg-white px-2 text-[12px]"
+                          />
                         </div>
-                        {showTechDetails && (
-                          <div className="mt-2 space-y-1 border-t border-[#232730] pt-2 text-[11px] text-[#9CA3AF]">
-                            {ev.idempotency_key && (
-                              <p className="font-mono-code text-[#6EE7B7]">
-                                key: {ev.idempotency_key}
-                              </p>
-                            )}
-                            <pre className="font-mono-code overflow-x-auto text-[10px] text-[#7D8596]">
-                              {JSON.stringify(ev.payload, null, 2)}
-                            </pre>
-                          </div>
-                        )}
-                      </div>
-                    ))}
+                      )}
+
+                      {actionType === 'address' && (
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <input
+                            id="ops-addr-line1"
+                            name="line1"
+                            type="text"
+                            required
+                            value={line1}
+                            onChange={(e) => setLine1(e.target.value)}
+                            placeholder="Flat / Street"
+                            className="col-span-2 h-8 rounded-md border border-[#E5E5E0] bg-white px-2 text-[12px]"
+                          />
+                          <input
+                            id="ops-addr-landmark"
+                            name="landmark"
+                            type="text"
+                            required
+                            value={landmark}
+                            onChange={(e) => setLandmark(e.target.value)}
+                            placeholder="Landmark"
+                            className="h-8 rounded-md border border-[#E5E5E0] bg-white px-2 text-[12px]"
+                          />
+                          <input
+                            id="ops-addr-city"
+                            name="city"
+                            type="text"
+                            required
+                            value={city}
+                            onChange={(e) => setCity(e.target.value)}
+                            placeholder="City"
+                            className="h-8 rounded-md border border-[#E5E5E0] bg-white px-2 text-[12px]"
+                          />
+                          <input
+                            id="ops-addr-pin"
+                            name="pincode"
+                            type="text"
+                            required
+                            value={pincode}
+                            onChange={(e) => setPincode(e.target.value)}
+                            placeholder="6-digit pincode"
+                            className="font-mono-code col-span-2 h-8 rounded-md border border-[#E5E5E0] bg-white px-2 text-[12px]"
+                          />
+                        </div>
+                      )}
+
+                      {actionType === 'rto' && (
+                        <select
+                          id="ops-rto-reason"
+                          name="rto_reason"
+                          value={rtoReason}
+                          onChange={(e) => setRtoReason(e.target.value)}
+                          aria-label="RTO reason"
+                          className="h-8 w-full rounded-md border border-[#E5E5E0] bg-white px-2 text-[12px]"
+                        >
+                          <option value="customer_refused">Customer refused</option>
+                          <option value="not_ordered">Not ordered</option>
+                        </select>
+                      )}
+
+                      <input
+                        id="ops-override-reason"
+                        name="override_reason"
+                        type="text"
+                        value={overrideReason}
+                        onChange={(e) => setOverrideReason(e.target.value)}
+                        placeholder="Override reason (optional)"
+                        className="h-8 w-full rounded-md border border-[#E5E5E0] bg-white px-2 text-[12px]"
+                      />
+                      <button
+                        type="submit"
+                        disabled={loading}
+                        className="h-8 w-full cursor-pointer rounded-md bg-[#111113] text-[12px] font-medium text-white hover:bg-[#27272A] disabled:opacity-50"
+                      >
+                        Apply Override
+                      </button>
+                    </form>
+                  )}
+                </div>
+              </div>
+
+              <div className="space-y-3 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-mono-code text-[10px] font-semibold tracking-[0.08em] text-[#71717A] uppercase">
+                    Audit Trail ({detail.local_events.length})
+                  </p>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setShowJson((v) => !v)}
+                      className="cursor-pointer rounded-md border border-[#E5E5E0] bg-white px-2 py-0.5 text-[10px] font-medium text-[#52525B] hover:text-[#111113]"
+                    >
+                      {showJson ? 'Hide JSON' : 'Show JSON'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={verifyingTms}
+                      onClick={() => void loadDetail(detail.awb, true)}
+                      className="cursor-pointer rounded-md border border-[#BFDBFE] bg-[#EFF6FF] px-2 py-0.5 text-[10px] font-semibold text-[#1E40AF] hover:bg-[#DBEAFE] disabled:opacity-50"
+                    >
+                      {verifyingTms ? 'Checking...' : 'Verify in TMS'}
+                    </button>
                   </div>
-                  {detail.tms_timeline !== null && (
-                    <div className="space-y-2 rounded-[10px] border border-[#1E4433] bg-[#0F241A]/45 p-3.5">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <p className="text-[12px] font-semibold text-[#F3F4F6]">
-                          Delivery System (Live TMS) Record
+                </div>
+
+                <div className="relative space-y-2.5 border-l border-[#E5E5E0] pl-4">
+                  {detail.local_events.map((ev) => (
+                    <div key={ev.id} className="relative">
+                      <span className="absolute top-1.5 -left-[21px] h-2 w-2 rounded-full border-2 border-white bg-[#1D4ED8]" />
+                      <div className="flex items-baseline justify-between gap-2">
+                        <p className="text-[12px] font-medium text-[#111113]">
+                          {getEventLabel(ev.event_type)}
                         </p>
-                        <span className="inline-flex items-center gap-1.5 rounded-full border border-[#1E4433] bg-[#0F241A] px-2 py-0.5 text-[10px] font-medium text-[#6EE7B7]">
-                          <CheckCircle2 className="h-3 w-3" />
-                          Synced with TMS
+                        <span className="font-mono-code shrink-0 text-[10px] text-[#71717A]">
+                          {new Date(ev.occurred_at).toLocaleTimeString()}
                         </span>
                       </div>
-                      {detail.tms_timeline.length === 0 ? (
-                        <p className="text-[12px] text-[#9CA3AF]">
-                          No events returned by the delivery system yet.
-                        </p>
-                      ) : (
-                        <div className="divide-y divide-[#1E4433]/60 overflow-hidden rounded-[8px] border border-[#1E4433]/70 bg-[#101216]">
-                          {detail.tms_timeline.map((entry, idx) => {
-                            const label = String(
-                              entry.event ?? entry.type ?? entry.status ?? `Update ${idx + 1}`,
-                            )
-                            const rawTime = entry.at ?? entry.timestamp ?? entry.occurred_at
-                            const formattedTime = rawTime
-                              ? new Date(String(rawTime)).toLocaleString()
-                              : null
-                            const extraEntries = Object.entries(entry).filter(
-                              ([k]) =>
-                                ![
-                                  'event',
-                                  'type',
-                                  'status',
-                                  'at',
-                                  'timestamp',
-                                  'occurred_at',
-                                ].includes(k),
-                            )
-                            return (
-                              <div key={`${label}-${idx}`} className="px-3.5 py-2.5">
-                                <div className="flex items-center justify-between gap-2">
-                                  <span className="text-[12px] font-medium text-[#ECFDF5]">
-                                    {label}
-                                  </span>
-                                  {formattedTime && (
-                                    <span className="font-mono-code text-[11px] text-[#6EE7B7]/80">
-                                      {formattedTime}
-                                    </span>
-                                  )}
-                                </div>
-                                {extraEntries.length > 0 && !showTechDetails && (
-                                  <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-[#9CA3AF]">
-                                    {extraEntries.map(([k, v]) => (
-                                      <span key={k}>
-                                        <span className="text-[#7D8596]">{k}:</span>{' '}
-                                        {typeof v === 'object' ? JSON.stringify(v) : String(v)}
-                                      </span>
-                                    ))}
-                                  </div>
-                                )}
-                                {showTechDetails && (
-                                  <pre className="font-mono-code mt-2 overflow-x-auto border-t border-[#1E4433]/50 pt-2 text-[10px] text-[#9CA3AF]">
-                                    {JSON.stringify(entry, null, 2)}
-                                  </pre>
-                                )}
-                              </div>
-                            )
-                          })}
+                      <p className="font-mono-code text-[10px] text-[#71717A]">
+                        {ev.event_type} · {ev.actor}
+                      </p>
+                      {showJson && (
+                        <div className="mt-1 space-y-1">
+                          {ev.idempotency_key && (
+                            <p className="font-mono-code break-all text-[10px] text-[#067647]">
+                              key: {ev.idempotency_key}
+                            </p>
+                          )}
+                          <pre className="font-mono-code max-h-28 overflow-auto rounded-md border border-[#E5E5E0] bg-[#F7F7F5] p-2 text-[10px] text-[#3F3F46]">
+                            {JSON.stringify(ev.payload, null, 2)}
+                          </pre>
                         </div>
                       )}
                     </div>
-                  )}
+                  ))}
                 </div>
-              )}
 
-              {activeTab === 'action' && (
-                <form onSubmit={(e) => void handleManualAction(e)} className="space-y-3 p-5">
-                  <select
-                    value={actionType}
-                    onChange={(e) =>
-                      setActionType(e.target.value as ManualActionPayload['action'])
-                    }
-                    className="w-full rounded-[8px] border border-[#232730] bg-[#0A0B0E] px-3 py-2 text-[13px] text-[#F3F4F6] focus:border-[#3A404D] focus:outline-none"
-                  >
-                    <option value="reattempt">Reschedule delivery</option>
-                    <option value="address">Update delivery address</option>
-                    <option value="prepaid">Switch to online payment</option>
-                    <option value="rto">Confirm return to sender</option>
-                    <option value="opt_out">Unsubscribe customer (STOP)</option>
-                  </select>
-
-                  {actionType === 'reattempt' && (
-                    <div className="grid gap-2.5 sm:grid-cols-2">
-                      <input
-                        type="date"
-                        required
-                        value={reattemptDate}
-                        onChange={(e) => setReattemptDate(e.target.value)}
-                        className="rounded-[8px] border border-[#232730] bg-[#0A0B0E] px-3 py-2 text-[13px] text-[#F3F4F6] focus:border-[#3A404D] focus:outline-none"
-                      />
-                      <select
-                        value={reattemptSlot}
-                        onChange={(e) =>
-                          setReattemptSlot(
-                            e.target.value as 'morning' | 'afternoon' | 'evening',
-                          )
-                        }
-                        className="rounded-[8px] border border-[#232730] bg-[#0A0B0E] px-3 py-2 text-[13px] text-[#F3F4F6] focus:border-[#3A404D] focus:outline-none"
-                      >
-                        <option value="morning">Morning</option>
-                        <option value="afternoon">Afternoon</option>
-                        <option value="evening">Evening</option>
-                      </select>
-                      <input
-                        type="text"
-                        value={note}
-                        onChange={(e) => setNote(e.target.value)}
-                        placeholder="Optional courier note"
-                        className="rounded-[8px] border border-[#232730] bg-[#0A0B0E] px-3 py-2 text-[13px] text-[#F3F4F6] placeholder-[#7D8596] focus:border-[#3A404D] focus:outline-none sm:col-span-2"
-                      />
+                {detail.tms_timeline !== null && (
+                  <div className="space-y-2 rounded-md border border-[#ABEFC6] bg-[#ECFDF3] p-3">
+                    <div className="flex items-center justify-between">
+                      <p className="text-[11px] font-semibold text-[#067647]">
+                        Live TMS Verification
+                      </p>
+                      <span className="font-mono-code text-[10px] text-[#067647]">
+                        {detail.tms_timeline.length} events
+                      </span>
                     </div>
-                  )}
-
-                  {actionType === 'address' && (
-                    <div className="grid gap-2.5 sm:grid-cols-2">
-                      <input
-                        type="text"
-                        required
-                        value={line1}
-                        onChange={(e) => setLine1(e.target.value)}
-                        placeholder="House / flat number & street"
-                        className="rounded-[8px] border border-[#232730] bg-[#0A0B0E] px-3 py-2 text-[13px] text-[#F3F4F6] placeholder-[#7D8596] focus:border-[#3A404D] focus:outline-none sm:col-span-2"
-                      />
-                      <input
-                        type="text"
-                        required
-                        value={landmark}
-                        onChange={(e) => setLandmark(e.target.value)}
-                        placeholder="Nearby landmark"
-                        className="rounded-[8px] border border-[#232730] bg-[#0A0B0E] px-3 py-2 text-[13px] text-[#F3F4F6] placeholder-[#7D8596] focus:border-[#3A404D] focus:outline-none"
-                      />
-                      <input
-                        type="text"
-                        required
-                        value={city}
-                        onChange={(e) => setCity(e.target.value)}
-                        placeholder="City"
-                        className="rounded-[8px] border border-[#232730] bg-[#0A0B0E] px-3 py-2 text-[13px] text-[#F3F4F6] placeholder-[#7D8596] focus:border-[#3A404D] focus:outline-none"
-                      />
-                      <input
-                        type="text"
-                        required
-                        value={pincode}
-                        onChange={(e) => setPincode(e.target.value)}
-                        placeholder="6-digit pincode"
-                        className="rounded-[8px] border border-[#232730] bg-[#0A0B0E] px-3 py-2 text-[13px] text-[#F3F4F6] placeholder-[#7D8596] focus:border-[#3A404D] focus:outline-none"
-                      />
-                    </div>
-                  )}
-
-                  {actionType === 'rto' && (
-                    <select
-                      value={rtoReason}
-                      onChange={(e) => setRtoReason(e.target.value)}
-                      className="w-full rounded-[8px] border border-[#232730] bg-[#0A0B0E] px-3 py-2 text-[13px] text-[#F3F4F6] focus:border-[#3A404D] focus:outline-none"
-                    >
-                      <option value="customer_refused">Customer declined order</option>
-                      <option value="not_ordered">Customer never ordered</option>
-                    </select>
-                  )}
-
-                  <input
-                    type="text"
-                    value={overrideReason}
-                    onChange={(e) => setOverrideReason(e.target.value)}
-                    placeholder="Reason for manual update (optional)"
-                    className="w-full rounded-[8px] border border-[#232730] bg-[#0A0B0E] px-3 py-2 text-[13px] text-[#F3F4F6] placeholder-[#7D8596] focus:border-[#3A404D] focus:outline-none"
-                  />
-                  <button
-                    type="submit"
-                    disabled={loading}
-                    className="cursor-pointer rounded-[8px] bg-[#F3F4F6] px-4 py-2 text-[13px] font-medium text-[#0A0B0E] transition hover:bg-white disabled:opacity-50"
-                  >
-                    Save Update
-                  </button>
-                </form>
-              )}
+                    {detail.tms_timeline.length === 0 ? (
+                      <p className="text-[11px] text-[#067647]">
+                        No events returned by the TMS yet.
+                      </p>
+                    ) : (
+                      <div className="space-y-1.5">
+                        {detail.tms_timeline.map((entry, idx) => (
+                          <pre
+                            key={idx}
+                            className="font-mono-code max-h-24 overflow-auto rounded-md border border-[#ABEFC6] bg-white p-2 text-[10px] text-[#111113]"
+                          >
+                            {JSON.stringify(entry, null, 2)}
+                          </pre>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
           )}
         </div>

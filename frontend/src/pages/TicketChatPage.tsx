@@ -10,11 +10,9 @@ import {
   Globe,
   IndianRupee,
   Package,
-  ShieldCheck,
 } from 'lucide-react'
 import { fetchResolvedTicketDetail } from '../api'
 import BrandAvatar from '../components/BrandAvatar'
-import FocusCard from '../components/FocusCard'
 import StatusPill from '../components/StatusPill'
 import {
   buildTranscriptItems,
@@ -61,10 +59,10 @@ export default function TicketChatPage() {
   if (loading) {
     return (
       <div className="page-enter space-y-4">
-        <div className="h-9 w-48 animate-pulse rounded-[8px] bg-[#15181E]" />
+        <div className="h-9 w-48 animate-pulse rounded-md bg-white" />
         <div className="grid gap-5 lg:grid-cols-12">
-          <div className="h-[520px] animate-pulse rounded-[14px] bg-[#15181E] lg:col-span-8" />
-          <div className="h-[340px] animate-pulse rounded-[14px] bg-[#15181E] lg:col-span-4" />
+          <div className="h-[520px] animate-pulse rounded-lg border border-[#E5E5E0] bg-white lg:col-span-8" />
+          <div className="h-[320px] animate-pulse rounded-lg border border-[#E5E5E0] bg-white lg:col-span-4" />
         </div>
       </div>
     )
@@ -72,14 +70,14 @@ export default function TicketChatPage() {
 
   if (error || !ticket) {
     return (
-      <div className="page-enter rounded-[14px] border border-[#232730] bg-[#101216] p-10 text-center">
-        <p className="font-display text-[16px] font-semibold text-[#F3F4F6]">
+      <div className="page-enter rounded-lg border border-[#E5E5E0] bg-white p-10 text-center">
+        <p className="font-display text-[16px] font-semibold text-[#111113]">
           Conversation not found
         </p>
-        <p className="mt-1 text-[13px] text-[#7D8596]">{error}</p>
+        <p className="mt-1 text-[13px] text-[#71717A]">{error}</p>
         <Link
           to="/resolved-tickets"
-          className="mt-5 inline-flex items-center gap-1.5 rounded-[8px] bg-[#F3F4F6] px-4 py-2 text-[13px] font-medium text-[#0A0B0E]"
+          className="mt-4 inline-flex items-center gap-1.5 rounded-md bg-[#1D4ED8] px-4 py-2 text-[12px] font-medium text-white"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           Back to Resolved Tickets
@@ -92,33 +90,27 @@ export default function TicketChatPage() {
   const outcomeDisplay = getStatusDisplay(ticket.action)
 
   return (
-    <div key={ticket.conversation_id} className="page-enter space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div key={ticket.conversation_id} className="page-enter space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <Link
           to="/resolved-tickets"
-          className="inline-flex items-center gap-2 rounded-[8px] border border-[#232730] bg-[#101216] px-3 py-1.5 text-[12px] font-medium text-[#E5E7EB] transition hover:border-[#3A404D] hover:text-white"
+          className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[#E5E5E0] bg-white px-3 text-[12px] font-medium text-[#111113] hover:bg-[#F7F7F5]"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           All Resolved Tickets
-          <kbd className="font-mono-code hidden rounded-[5px] border border-[#232730] bg-[#15181E] px-1.5 py-0.5 text-[10px] text-[#7D8596] sm:inline">
-            Esc
-          </kbd>
         </Link>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           {ticket.prev_id ? (
             <Link
               to={`/resolved-tickets/${encodeURIComponent(ticket.prev_id)}`}
-              className="inline-flex items-center gap-1.5 rounded-[8px] border border-[#232730] bg-[#101216] px-3 py-1.5 text-[12px] font-medium text-[#E5E7EB] transition hover:border-[#3A404D] hover:text-white"
+              className="inline-flex h-8 items-center gap-1 rounded-md border border-[#E5E5E0] bg-white px-3 text-[12px] font-medium text-[#111113] hover:bg-[#F7F7F5]"
             >
               <ChevronLeft className="h-3.5 w-3.5" />
               Previous
-              <kbd className="font-mono-code hidden rounded-[5px] border border-[#232730] bg-[#15181E] px-1 py-0.5 text-[10px] text-[#7D8596] sm:inline">
-                ←
-              </kbd>
             </Link>
           ) : (
-            <span className="inline-flex items-center gap-1 rounded-[8px] border border-[#1E222A] px-3 py-1.5 text-[12px] text-[#4E5563]">
+            <span className="inline-flex h-8 items-center gap-1 rounded-md border border-[#E5E5E0] bg-[#F7F7F5] px-3 text-[12px] text-[#A1A1AA]">
               <ChevronLeft className="h-3.5 w-3.5" />
               Previous
             </span>
@@ -126,16 +118,13 @@ export default function TicketChatPage() {
           {ticket.next_id ? (
             <Link
               to={`/resolved-tickets/${encodeURIComponent(ticket.next_id)}`}
-              className="inline-flex items-center gap-1.5 rounded-[8px] border border-[#232730] bg-[#101216] px-3 py-1.5 text-[12px] font-medium text-[#E5E7EB] transition hover:border-[#3A404D] hover:text-white"
+              className="inline-flex h-8 items-center gap-1 rounded-md border border-[#E5E5E0] bg-white px-3 text-[12px] font-medium text-[#111113] hover:bg-[#F7F7F5]"
             >
               Next
-              <kbd className="font-mono-code hidden rounded-[5px] border border-[#232730] bg-[#15181E] px-1 py-0.5 text-[10px] text-[#7D8596] sm:inline">
-                →
-              </kbd>
               <ChevronRight className="h-3.5 w-3.5" />
             </Link>
           ) : (
-            <span className="inline-flex items-center gap-1 rounded-[8px] border border-[#1E222A] px-3 py-1.5 text-[12px] text-[#4E5563]">
+            <span className="inline-flex h-8 items-center gap-1 rounded-md border border-[#E5E5E0] bg-[#F7F7F5] px-3 text-[12px] text-[#A1A1AA]">
               Next
               <ChevronRight className="h-3.5 w-3.5" />
             </span>
@@ -144,47 +133,35 @@ export default function TicketChatPage() {
       </div>
 
       <div className="grid gap-5 lg:grid-cols-12">
-        <section className="flex flex-col overflow-hidden rounded-[14px] border border-[#232730] bg-[#101216] lg:col-span-8">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#232730] bg-[#14171D] px-5 py-3.5">
+        <section className="flex flex-col overflow-hidden rounded-lg border border-[#E5E5E0] bg-white lg:col-span-8">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E5E5E0] bg-[#075E54] px-5 py-3 text-white">
             <div className="flex items-center gap-3">
-              <div className="relative">
-                <BrandAvatar brand={ticket.brand} size="lg" />
-                <span className="absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5 rounded-full border-2 border-[#14171D] bg-[#34D399]" />
-              </div>
+              <BrandAvatar brand={ticket.brand} size="md" />
               <div>
-                <div className="flex items-center gap-1.5">
-                  <p className="font-display text-[14px] font-semibold text-[#F3F4F6]">
-                    {ticket.brand} Delivery Support
-                  </p>
-                  <BadgeCheck className="h-4 w-4 text-[#6EE7B7]" />
+                <div className="flex items-center gap-1">
+                  <p className="font-display text-[14px] font-semibold">{ticket.brand} Support</p>
+                  <BadgeCheck className="h-3.5 w-3.5 text-[#86EFAC]" />
                 </div>
-                <p className="text-[11px] text-[#9CA3AF]">
-                  Automated chat · {getLanguageLabel(ticket.language)} · AWB{' '}
-                  <span className="font-mono-code text-[#E5E7EB]">{ticket.awb}</span>
+                <p className="font-mono-code text-[11px] text-white/80">
+                  {ticket.awb} · {getLanguageLabel(ticket.language)}
                 </p>
               </div>
             </div>
             <StatusPill status={ticket.action} />
           </div>
 
-          <div className="chat-surface min-h-[480px] flex-1 space-y-3.5 overflow-y-auto px-5 py-6 sm:px-8">
+          <div className="whatsapp-canvas min-h-[460px] flex-1 space-y-3 overflow-y-auto px-5 py-5">
             <div className="flex justify-center">
-              <span className="rounded-full border border-[#232730] bg-[#14171D] px-3 py-1 text-[11px] text-[#9CA3AF]">
+              <span className="rounded-md bg-[#FFF5C2] px-3 py-1 text-[11px] font-medium text-[#52525B]">
                 Issue reported: {getReasonLabel(ticket.reason_code)}
               </span>
             </div>
 
-            {transcript.map((item, idx) => {
-              const delay = `${Math.min(idx * 45, 320)}ms`
+            {transcript.map((item) => {
               if (item.kind === 'system') {
                 return (
-                  <div
-                    key={item.id}
-                    style={{ animationDelay: delay }}
-                    className="bubble-in flex justify-center py-1"
-                  >
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-[#232730] bg-[#15181E] px-3.5 py-1 text-[11px] font-medium text-[#CBD5E1]">
-                      <ShieldCheck className="h-3.5 w-3.5 text-[#6EE7B7]" />
+                  <div key={item.id} className="flex justify-center py-0.5">
+                    <span className="rounded-md border border-[#E5E5E0] bg-white px-3 py-1 text-[11px] font-medium text-[#3F3F46]">
                       {item.text}
                     </span>
                   </div>
@@ -195,26 +172,19 @@ export default function TicketChatPage() {
               return (
                 <div
                   key={item.id}
-                  style={{ animationDelay: delay }}
                   className={`bubble-in flex ${isCustomer ? 'justify-end' : 'justify-start'}`}
                 >
                   <div
-                    className={`max-w-[82%] rounded-[14px] px-4 py-3 text-[14px] leading-relaxed ${
+                    className={`max-w-[82%] rounded-lg px-3.5 py-2.5 text-[13.5px] leading-snug shadow-2xs ${
                       isCustomer
-                        ? 'rounded-br-[4px] border border-[#1E4433] bg-[#10291F] text-[#ECFDF5]'
-                        : 'rounded-bl-[4px] border border-[#232730] bg-[#181C24] text-[#E5E7EB]'
+                        ? 'rounded-tr-none border border-[#C6E8BF] bg-[#D9FDD3] text-[#111113]'
+                        : 'rounded-tl-none border border-[#E5E5E0] bg-white text-[#111113]'
                     }`}
                   >
-                    <div className="mb-1 flex items-center gap-2 text-[10px] font-semibold tracking-[0.06em] uppercase">
-                      <span className={isCustomer ? 'text-[#6EE7B7]' : 'text-[#9CA3AF]'}>
-                        {isCustomer ? 'Customer' : 'Delivery Assistant'}
-                      </span>
-                      {item.tag && (
-                        <span className="rounded-[4px] border border-[#3A404D] bg-[#1C2028] px-1.5 py-0.5 text-[9px] text-[#E5E7EB]">
-                          {item.tag}
-                        </span>
-                      )}
-                    </div>
+                    <p className="mb-0.5 text-[10px] font-semibold tracking-[0.04em] text-[#71717A] uppercase">
+                      {isCustomer ? 'Customer' : 'Assistant'}
+                      {item.tag ? ` · ${item.tag}` : ''}
+                    </p>
                     <p className="whitespace-pre-wrap">{item.text}</p>
                   </div>
                 </div>
@@ -224,97 +194,97 @@ export default function TicketChatPage() {
         </section>
 
         <aside className="space-y-4 lg:col-span-4">
-          <FocusCard className="p-5">
-            <p className="text-[11px] font-semibold tracking-[0.06em] text-[#7D8596] uppercase">
+          <div className="rounded-lg border border-[#E5E5E0] bg-white p-5">
+            <p className="font-mono-code text-[10px] font-semibold tracking-[0.08em] text-[#71717A] uppercase">
               Ticket Summary
             </p>
-            <h3 className="font-mono-code mt-2 text-[16px] font-medium text-[#F3F4F6]">
+            <h3 className="font-mono-code mt-1.5 text-[16px] font-semibold text-[#111113]">
               {ticket.awb}
             </h3>
-            <p className="mt-2.5 rounded-[10px] border border-[#232730] bg-[#0A0B0E] p-3 text-[13px] leading-relaxed text-[#E5E7EB]">
+            <p className="mt-2.5 rounded-md border border-[#E5E5E0] bg-[#F7F7F5] p-3 text-[13px] leading-relaxed text-[#111113]">
               {ticket.summary_line}
             </p>
 
-            <div className="mt-4 divide-y divide-[#232730] text-[12px]">
+            <div className="mt-4 divide-y divide-[#E5E5E0] text-[12px]">
               <div className="flex items-center justify-between py-2.5">
-                <span className="inline-flex items-center gap-1.5 text-[#9CA3AF]">
+                <span className="inline-flex items-center gap-1.5 text-[#52525B]">
                   <Package className="h-3.5 w-3.5" />
                   Brand
                 </span>
-                <span className="font-medium text-[#F3F4F6]">{ticket.brand}</span>
+                <span className="font-medium text-[#111113]">{ticket.brand}</span>
               </div>
               <div className="flex items-center justify-between py-2.5">
-                <span className="text-[#9CA3AF]">Original Issue</span>
-                <span className="text-right font-medium text-[#E5E7EB]">
+                <span className="text-[#52525B]">Original Issue</span>
+                <span className="font-medium text-[#111113]">
                   {getReasonLabel(ticket.reason_code)}
                 </span>
               </div>
               <div className="flex items-center justify-between py-2.5">
-                <span className="text-[#9CA3AF]">Outcome</span>
+                <span className="text-[#52525B]">Outcome</span>
                 <StatusPill status={ticket.action} customLabel={outcomeDisplay.label} />
               </div>
               <div className="flex items-center justify-between py-2.5">
-                <span className="inline-flex items-center gap-1.5 text-[#9CA3AF]">
+                <span className="inline-flex items-center gap-1.5 text-[#52525B]">
                   <Globe className="h-3.5 w-3.5" />
                   Language
                 </span>
-                <span className="font-medium text-[#F3F4F6]">
+                <span className="font-medium text-[#111113]">
                   {getLanguageLabel(ticket.language)}
                 </span>
               </div>
               <div className="flex items-center justify-between py-2.5">
-                <span className="inline-flex items-center gap-1.5 text-[#9CA3AF]">
+                <span className="inline-flex items-center gap-1.5 text-[#52525B]">
                   <IndianRupee className="h-3.5 w-3.5" />
                   Estimated Cost
                 </span>
-                <span className="font-mono-code font-medium text-[#6EE7B7]">
+                <span className="font-mono-code font-semibold text-[#067647]">
                   ₹{ticket.cost_inr.toFixed(4)}
                 </span>
               </div>
               <div className="flex items-center justify-between py-2.5">
-                <span className="inline-flex items-center gap-1.5 text-[#9CA3AF]">
+                <span className="inline-flex items-center gap-1.5 text-[#52525B]">
                   <Clock className="h-3.5 w-3.5" />
                   Total Time
                 </span>
-                <span className="font-mono-code font-medium text-[#E5E7EB]">
+                <span className="font-mono-code font-medium text-[#111113]">
                   {ticket.latency_sec.toFixed(2)}s
                 </span>
               </div>
             </div>
-          </FocusCard>
+          </div>
 
-          <div className="overflow-hidden rounded-[14px] border border-[#232730] bg-[#101216]">
+          <div className="overflow-hidden rounded-lg border border-[#E5E5E0] bg-white">
             <button
               type="button"
               onClick={() => setTechOpen((open) => !open)}
-              className="flex w-full cursor-pointer items-center justify-between px-4 py-3 text-[12px] font-medium text-[#9CA3AF] transition hover:text-[#F3F4F6]"
+              className="flex w-full cursor-pointer items-center justify-between px-4 py-3 text-[12px] font-medium text-[#52525B] hover:text-[#111113]"
             >
               <span>Technical details</span>
               <ChevronDown
-                className={`h-4 w-4 transition-transform duration-200 ${techOpen ? 'rotate-180' : ''}`}
+                className={`h-4 w-4 transition-transform ${techOpen ? 'rotate-180' : ''}`}
               />
             </button>
             {techOpen && (
-              <div className="fade-in space-y-3 border-t border-[#232730] p-4 text-[11px] text-[#9CA3AF]">
+              <div className="fade-in space-y-3 border-t border-[#E5E5E0] bg-[#F7F7F5] p-4 text-[11px] text-[#52525B]">
                 <div className="flex justify-between">
-                  <span>Ticket ID</span>
-                  <span className="font-mono-code text-[#E5E7EB]">{ticket.conversation_id}</span>
+                  <span>Record ID</span>
+                  <span className="font-mono-code text-[#111113]">{ticket.conversation_id}</span>
                 </div>
                 <div className="flex justify-between">
                   <span>Tokens (in / out)</span>
-                  <span className="font-mono-code text-[#E5E7EB]">
+                  <span className="font-mono-code text-[#111113]">
                     {ticket.input_tokens} / {ticket.output_tokens}
                   </span>
                 </div>
                 <div>
-                  <p className="mb-1 text-[#7D8596]">Recorded Delivery System Updates</p>
-                  <pre className="font-mono-code max-h-40 overflow-auto rounded-[8px] border border-[#232730] bg-[#0A0B0E] p-2.5 text-[10px] text-[#E5E7EB]">
+                  <p className="mb-1 text-[#71717A]">Write-back payloads</p>
+                  <pre className="font-mono-code max-h-40 overflow-auto rounded-md border border-[#E5E5E0] bg-white p-2 text-[10px] text-[#111113]">
                     {JSON.stringify(ticket.writes, null, 2)}
                   </pre>
                 </div>
                 <div>
-                  <p className="mb-1 text-[#7D8596]">Expected Outcome</p>
-                  <pre className="font-mono-code max-h-40 overflow-auto rounded-[8px] border border-[#232730] bg-[#0A0B0E] p-2.5 text-[10px] text-[#E5E7EB]">
+                  <p className="mb-1 text-[#71717A]">Expected outcome</p>
+                  <pre className="font-mono-code max-h-40 overflow-auto rounded-md border border-[#E5E5E0] bg-white p-2 text-[10px] text-[#111113]">
                     {JSON.stringify(ticket.gold, null, 2)}
                   </pre>
                 </div>

@@ -13,26 +13,26 @@ export default function BrandRulesPage() {
       .catch((err) =>
         setBanner({
           kind: 'err',
-          text: err instanceof Error ? err.message : 'Failed to load brand rules',
+          text: err instanceof Error ? err.message : 'Failed to load brand policies',
         }),
       )
   }, [])
 
   return (
-    <div className="page-enter space-y-5">
+    <div className="page-enter space-y-4">
       {banner && (
         <div
-          className={`fade-in flex items-center justify-between rounded-xl border px-4 py-2.5 text-[13px] ${
+          className={`fade-in flex items-center justify-between rounded-md border px-4 py-2 text-[12px] ${
             banner.kind === 'ok'
-              ? 'border-emerald-500/25 bg-emerald-500/[0.08] text-emerald-200'
-              : 'border-rose-500/25 bg-rose-500/[0.08] text-rose-200'
+              ? 'border-[#ABEFC6] bg-[#ECFDF3] text-[#067647]'
+              : 'border-[#FECDCA] bg-[#FEF3F2] text-[#B42318]'
           }`}
         >
           <span>{banner.text}</span>
           <button
             type="button"
             onClick={() => setBanner(null)}
-            className="cursor-pointer text-[12px] opacity-75 hover:opacity-100"
+            className="cursor-pointer font-medium opacity-75 hover:opacity-100"
           >
             Dismiss
           </button>
@@ -51,7 +51,7 @@ export default function BrandRulesPage() {
         onError={(err) =>
           setBanner({
             kind: 'err',
-            text: err instanceof Error ? err.message : 'Failed to save brand rule',
+            text: err instanceof Error ? err.message : 'Failed to save brand policy',
           })
         }
         onSaved={(text) => setBanner({ kind: 'ok', text })}

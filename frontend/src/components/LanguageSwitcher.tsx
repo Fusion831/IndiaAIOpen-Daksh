@@ -18,8 +18,8 @@ export default function LanguageSwitcher({ compact = false }: LanguageSwitcherPr
   return (
     <div
       role="radiogroup"
-      aria-label="Website language"
-      className="inline-flex items-center rounded-[8px] border border-[#232730] bg-[#101216] p-0.5"
+      aria-label="Chat language"
+      className="inline-flex items-center rounded-md border border-[#E5E5E0] bg-[#F2F2EE] p-0.5"
     >
       {OPTIONS.map((opt) => {
         const active = language === opt.code
@@ -30,12 +30,12 @@ export default function LanguageSwitcher({ compact = false }: LanguageSwitcherPr
             role="radio"
             aria-checked={active}
             onClick={() => setLanguage(opt.code)}
-            className={`cursor-pointer rounded-[6px] font-medium transition-colors duration-150 ${
-              compact ? 'px-2 py-1 text-[11px]' : 'px-2.5 py-1 text-[11px]'
+            className={`cursor-pointer rounded-[4px] font-medium transition ${
+              compact ? 'px-2 py-1 text-[11px]' : 'px-2.5 py-1 text-[12px]'
             } ${
               active
-                ? 'bg-[#F3F4F6] text-[#0A0B0E]'
-                : 'text-[#9CA3AF] hover:text-[#F3F4F6]'
+                ? 'bg-white text-[#111113] shadow-2xs ring-1 ring-[#E5E5E0]'
+                : 'text-[#52525B] hover:text-[#111113]'
             }`}
           >
             {opt.label}

@@ -8,9 +8,9 @@ interface BrandAvatarProps {
 export default function BrandAvatar({ brand, size = 'md' }: BrandAvatarProps) {
   const name = brand?.trim() || 'DL'
   const palette = BRAND_COLORS[name] ?? {
-    bg: 'bg-[#1C2028]',
-    text: 'text-[#E5E7EB]',
-    ring: 'border-[#2E3440]',
+    bg: 'bg-[#F4F4F5]',
+    text: 'text-[#27272A]',
+    ring: 'border-[#E4E4E7]',
   }
   const words = name.split(/\s+/).filter(Boolean)
   const initials =
@@ -20,10 +20,10 @@ export default function BrandAvatar({ brand, size = 'md' }: BrandAvatarProps) {
 
   const sizeClass =
     size === 'sm'
-      ? 'h-6 w-6 rounded-[6px] text-[10px]'
+      ? 'h-6 w-6 rounded-md text-[10px]'
       : size === 'lg'
-        ? 'h-10 w-10 rounded-[10px] text-[12px]'
-        : 'h-8 w-8 rounded-[8px] text-[11px]'
+        ? 'h-9 w-9 rounded-md text-[12px]'
+        : 'h-7 w-7 rounded-md text-[11px]'
 
   return (
     <span

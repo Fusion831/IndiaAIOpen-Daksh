@@ -55,7 +55,7 @@ PRESET_PROFILES: list[dict[str, Any]] = [
         "preferred_language": "hinglish",
         "default_reason_code": "CUSTOMER_NOT_REACHABLE",
         "brand": "Wakefit",
-        "item_name": "Cotton Kurta",
+        "item_name": "Memory Foam Pillow",
         "cod_amount": 799,
         "address": {
             "line1": "Flat 14B, Green Park Extension",
