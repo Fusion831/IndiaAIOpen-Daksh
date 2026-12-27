@@ -41,15 +41,21 @@ Our 5-day pilot ships a **WhatsApp-style chat assistant** that reaches every fai
 
 ---
 
-## 4. Today's Process vs. Pilot Workflow
+## 4. Today's Process vs. The Pilot Workflow
 
-**Today:** `Delivery fails` → `Spreadsheet export hours later` → `Manual dialing (35% reached)` → `Manual TMS entry (typos / bad pincodes)` → `31% RTO rate`.
+**Today (Manual):**  
+`Delivery fails` → `Exported to spreadsheet hours later` → `40-person desk dials manually` → `35% reached (often too late)` → `Manual TMS entry (prone to typos/unserviceable pincodes)` → `31% RTO rate`.
 
-**Pilot:**
-1. **Ingest reliably:** Poll paginated TMS feed + listen to webhooks so dropped events never lose a shipment.
-2. **Reach out in `<30 min`:** Send a reason-specific opener honoring the brand's tone and language.
-3. **Resolve with guardrails:** Book `morning`/`afternoon`/`evening` from today to `+3` days IST (no Sundays); require house, landmark, city, and live-verified 6-digit pincode; offer prepaid links for COD issues; politely close refusals/abuse; send **1 reminder max** on non-replies, then escalate to Pragati's team.
-4. **Write back once:** Require explicit customer confirmation, sync with a deterministic `Idempotency-Key`, and log every event to an append-only timeline.
+**With NDR Rescue (Automated + Human Safety Net):**
+1. **Catch every failure:** Poll the paginated TMS feed (and listen to webhooks) so dropped webhooks never lose a shipment.
+2. **Message within 30 minutes:** Send a tailored opening message based on *why* delivery failed—not a generic blast—using the brand's approved tone and language.
+3. **Fix with guardrails:**
+   - *Unreachable / Later date:* Book `morning`, `afternoon`, or `evening` between today and +3 days (IST), automatically skipping Sundays.
+   - *Wrong address:* Collect house/flat, landmark, city, and 6-digit pincode, check live TMS serviceability *first*, and ask again if unserviceable.
+   - *No cash ready:* Offer an online prepaid payment link (never a discount).
+   - *Refused / "Not ordered" / Abusive:* Confirm RTO cleanly without arguing, or close politely.
+   - *No reply:* Send **one** polite reminder, then hand off to Pragati's team—no spam.
+4. **Update TMS once, safely:** After the customer confirms, write back synchronously with a unique `Idempotency-Key` and record every step on an append-only shipment timeline.
 
 ---
 
