@@ -53,33 +53,32 @@ Our 5-day pilot ships a **WhatsApp-style chat assistant** that reaches every fai
 
 ---
 
-## 5. Success Metrics (4-Week Pilot & Week 1 Plan)
+## 5. Success Metrics & Week 1 Measurement Plan
 
 ### 5.1 4-Week Pilot Targets
 
-| Metric | Baseline | 4-Week Target | Source |
+| Metric | Today's Baseline | 4-Week Target | How We Measure It |
 |:---|:---:|:---:|:---|
-| **Pilot Brand RTO Rate** | `31%` | **`< 24%`** | `rto_confirmed` / total pilot COD orders |
-| **Re-attempt Success Rate** | Manual desk | **`> 70%`** | Rescheduled / fixed orders delivered next run |
-| **First Contact / Resolve Time** | Hours / missed cutoff | **`< 30 min` / `< 2 hr`** | Event timestamps in Ops Console KPIs |
-| **Cost per Rescued Order** | Manual call desk | **`< ₹10.00`** | Live token spend / rescues *(eval: `₹0.0851`)* |
-| **Double Bookings / Policy Breaches** | Happened last quarter | **`0`** | Unique `Idempotency-Key` & guardrail logs |
+| **Pilot Brand RTO Rate** | `31%` | **`< 24%`** | Shipments marked `rto_confirmed` / total pilot COD orders |
+| **Re-attempt Success Rate** | Manual baseline | **`> 70%`** | Rescheduled / fixed-address orders delivered on next run |
+| **First Customer Contact** | Hours (spreadsheet lag) | **`< 30 min`** | `conversation_started` minus `ndr_received` timestamp |
+| **Median Time to Resolve** | Hours / missed cutoff | **`< 2 hours`** | `resolved_at` minus `ndr_received` in Ops Console KPIs |
+| **Cost per Rescued Shipment** | Manual call center cost | **`< ₹10.00`** | Live token spend / rescued shipments *(pilot eval: `₹0.085`)* |
+| **Double Bookings / Policy Breaches** | Happened last quarter | **`0`** | Unique `Idempotency-Key` ledger + safety guard audit log |
 
-### 5.2 What We Actually Measure in Week 1
+### 5.2 What We Measure in Week 1 (And How It Changes)
 
-Because final RTO outcomes lag by several days, Week 1 tracks **7 leading operational metrics** daily in the Ops Console:
-
-| Metric | What We Measure | Week 1 Signal / Threshold | Weeks 2–4 Evolution |
+| Metric | Week 1 Focus | Why It Matters | How It Evolves |
 |:---|:---|:---|:---|
-| **Contact Rate** | % of NDRs receiving a customer reply | `< 40%` flags weak opening copy | Tune openers per failure reason |
-| **Resolution Rate** | % of chats ending in a confirmed TMS action | Core proof of recovery before RTO cutoff | Segment by brand, language & reason |
-| **Time to First Response** | Agent latency after each customer message | `< 5s` target *(builds chat trust)* | Monitor spikes during evening NDR surge |
-| **Human Takeover Rate** | % of chats escalated to Pragati's team | `> 30%` means AI is struggling | Tighten prompts & add missing edge flows |
-| **Language Match Accuracy** | % replied in the customer's actual language | Critical since `30.7%` lack saved preference | Expand Tamil / Hindi phrasing coverage |
-| **Guardrail Trigger Rate** | Fires of `STOP`, promise, PII & confirmation blocks | Low but non-zero *(proves guards work)* | Audit triggers & tune per-brand rules |
-| **Cost per Conversation** | Live Gemini token spend (`₹` via USD/INR) | Confirm headroom well below ₹10 / rescue | Trim prompt size & cache common paths |
+| **Contact Rate** | % of NDRs where customer replies | If <40%, opening messages need work | Week 2-4: optimize per failure reason |
+| **Resolution Rate** | % of conversations reaching confirmed outcome | Core success signal | Week 2-4: segment by brand, language, failure type |
+| **Time to First Response** | Agent reply latency after customer message | <5 sec target; impacts trust | Week 2-4: watch for spikes during evening surge |
+| **Human Takeover Rate** | % of chats escalated to Pragati's team | >30% means AI is struggling | Week 2-4: tune prompts, add fallback flows |
+| **Language Detection Accuracy** | % where agent responds in customer's language | 31% have no language on file | Week 2-4: expand Tamil/Hindi prompt coverage |
+| **Guardrail Trigger Rate** | How often safety blocks fire (STOP, promises, PII) | Should be low but non-zero | Week 2-4: tune thresholds, add brand-specific rules |
+| **Cost per Conversation** | Live token spend | Validate ₹10 ceiling is realistic | Week 2-4: optimize prompt length, cache common flows |
 
-**Week 1 Go/No-Go Gate:** If reply rate drops below **40%** or human takeover exceeds **30%**, pause rollout, fix prompts, and re-test on 50 NDRs before scaling to Weeks 2–4.
+**Week 1 decision gate:** If contact rate <40% or takeover rate >30%, pause rollout, fix prompts, re-test on 50 NDRs before resuming.
 
 ---
 
