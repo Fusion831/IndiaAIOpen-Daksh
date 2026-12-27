@@ -271,6 +271,21 @@ export interface AppStrings {
     serviceableLabel: string
     notServiceableLabel: string
     codSuffix: string
+    phoneLabel: string
+    phonePlaceholder: string
+    landmarkLabel: string
+    landmarkPlaceholder: string
+    editDetailsBtn: string
+    closeEditorBtn: string
+    editActiveDetailsTitle: string
+    syncProfileCheckbox: string
+    saveDetailsBtn: string
+    saveAndShareAddressBtn: string
+    detailsSavedBanner: string
+    detailsSaveError: string
+    customerFieldLabel: string
+    addressFieldLabel: string
+    noAddressSet: string
   }
   ops: {
     contacted: string
@@ -895,6 +910,21 @@ export const UI_STRINGS: Record<LanguageCode, AppStrings> = {
       serviceableLabel: 'Serviceable',
       notServiceableLabel: 'Not serviceable',
       codSuffix: 'COD',
+      phoneLabel: 'Phone number',
+      phonePlaceholder: '+91 98765 43210',
+      landmarkLabel: 'Landmark',
+      landmarkPlaceholder: 'Near Metro Gate 2',
+      editDetailsBtn: 'Edit Profile / Address',
+      closeEditorBtn: 'Cancel',
+      editActiveDetailsTitle: 'Update Profile & Address',
+      syncProfileCheckbox: 'Also update saved profile',
+      saveDetailsBtn: 'Save Changes',
+      saveAndShareAddressBtn: 'Save & Share in Chat',
+      detailsSavedBanner: 'Profile and address updated for this conversation.',
+      detailsSaveError: 'Could not update profile or address.',
+      customerFieldLabel: 'Customer',
+      addressFieldLabel: 'Address',
+      noAddressSet: 'Not set',
     },
     ops: {
       contacted: 'Contacted',
@@ -1579,6 +1609,21 @@ export const UI_STRINGS: Record<LanguageCode, AppStrings> = {
       serviceableLabel: 'Serviceable hai',
       notServiceableLabel: 'Serviceable nahi hai',
       codSuffix: 'COD',
+      phoneLabel: 'Phone number',
+      phonePlaceholder: '+91 98765 43210',
+      landmarkLabel: 'Landmark',
+      landmarkPlaceholder: 'Metro Gate 2 ke paas',
+      editDetailsBtn: 'Profile / Address Badlein',
+      closeEditorBtn: 'Band karein',
+      editActiveDetailsTitle: 'Profile & Address Update Karein',
+      syncProfileCheckbox: 'Saved profile bhi update karein',
+      saveDetailsBtn: 'Save Karein',
+      saveAndShareAddressBtn: 'Save karke Chat me Bhejein',
+      detailsSavedBanner: 'Is chat ke liye profile aur address update ho gaye.',
+      detailsSaveError: 'Profile ya address update nahi ho saka.',
+      customerFieldLabel: 'Customer',
+      addressFieldLabel: 'Address',
+      noAddressSet: 'Set nahi hai',
     },
     ops: {
       contacted: 'Sampark Hue',
@@ -2263,6 +2308,21 @@ export const UI_STRINGS: Record<LanguageCode, AppStrings> = {
       serviceableLabel: 'सेवा उपलब्ध',
       notServiceableLabel: 'सेवा उपलब्ध नहीं',
       codSuffix: 'COD',
+      phoneLabel: 'फ़ोन नंबर',
+      phonePlaceholder: '+91 98765 43210',
+      landmarkLabel: 'लैंडमार्क',
+      landmarkPlaceholder: 'मेट्रो गेट 2 के पास',
+      editDetailsBtn: 'प्रोफ़ाइल / पता बदलें',
+      closeEditorBtn: 'रद्द करें',
+      editActiveDetailsTitle: 'प्रोफ़ाइल व पता अपडेट करें',
+      syncProfileCheckbox: 'सहेजी गई प्रोफ़ाइल भी अपडेट करें',
+      saveDetailsBtn: 'बदलाव सहेजें',
+      saveAndShareAddressBtn: 'सहेजें व चैट में भेजें',
+      detailsSavedBanner: 'इस बातचीत के लिए प्रोफ़ाइल और पता अपडेट हो गए।',
+      detailsSaveError: 'प्रोफ़ाइल या पता अपडेट नहीं हो सका।',
+      customerFieldLabel: 'ग्राहक',
+      addressFieldLabel: 'पता',
+      noAddressSet: 'दर्ज नहीं है',
     },
     ops: {
       contacted: 'संपर्क किए',
@@ -2947,6 +3007,21 @@ export const UI_STRINGS: Record<LanguageCode, AppStrings> = {
       serviceableLabel: 'சேவை உள்ளது',
       notServiceableLabel: 'சேவை இல்லை',
       codSuffix: 'COD',
+      phoneLabel: 'தொலைபேசி எண்',
+      phonePlaceholder: '+91 98765 43210',
+      landmarkLabel: 'அடையாளம்',
+      landmarkPlaceholder: 'மெட்ரோ கேட் 2 அருகில்',
+      editDetailsBtn: 'சுயவிவரம் / முகவரி மாற்று',
+      closeEditorBtn: 'ரத்துசெய்',
+      editActiveDetailsTitle: 'சுயவிவரம் & முகவரி புதுப்பி',
+      syncProfileCheckbox: 'சேமித்த சுயவிவரத்தையும் புதுப்பி',
+      saveDetailsBtn: 'மாற்றங்களைச் சேமி',
+      saveAndShareAddressBtn: 'சேமித்து அரட்டையில் பகிர்',
+      detailsSavedBanner: 'இந்த அரட்டைக்கான சுயவிவரம் மற்றும் முகவரி புதுப்பிக்கப்பட்டது.',
+      detailsSaveError: 'சுயவிவரம் அல்லது முகவரியைப் புதுப்பிக்க முடியவில்லை.',
+      customerFieldLabel: 'வாடிக்கையாளர்',
+      addressFieldLabel: 'முகவரி',
+      noAddressSet: 'அமைக்கப்படவில்லை',
     },
     ops: {
       contacted: 'தொடர்புகொண்டவை',

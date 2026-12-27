@@ -3,6 +3,7 @@ import type {
   AuthUser,
   BrandConfigUpdate,
   BrandPolicy,
+  CustomerConversationDetailsUpdate,
   CustomerConversationState,
   CustomerProfile,
   CustomerProfilePayload,
@@ -241,6 +242,19 @@ export function startCustomerConversation(
 export function fetchCustomerConversation(awb: string): Promise<CustomerConversationState> {
   return requestJson<CustomerConversationState>(
     `/api/customer/conversations/${encodeURIComponent(awb)}`,
+  )
+}
+
+export function updateCustomerConversationDetails(
+  awb: string,
+  payload: CustomerConversationDetailsUpdate,
+): Promise<CustomerConversationState> {
+  return requestJson<CustomerConversationState>(
+    `/api/customer/conversations/${encodeURIComponent(awb)}/details`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    },
   )
 }
 

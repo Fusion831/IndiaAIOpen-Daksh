@@ -333,9 +333,19 @@ export interface CustomerConversationState {
   human_takeover: boolean
   opted_out: boolean
   reminder_count: number
+  customer_name: string | null
+  phone: string | null
+  address: Partial<CustomerAddress>
   resumed_existing: boolean
   messages: CustomerMessageItem[]
   replies: string[]
+}
+
+export interface CustomerConversationDetailsUpdate {
+  profile_id?: string
+  customer_name?: string
+  phone?: string | null
+  address?: CustomerAddress
 }
 
 export type UserRole = 'judge' | 'ops_lead' | 'customer'

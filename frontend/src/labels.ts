@@ -192,6 +192,7 @@ const EVENT_LABELS_BY_LANG: Record<LanguageCode, Record<string, string>> = {
     write_attempted: 'Sending update to delivery system',
     write_succeeded: 'Delivery system updated',
     write_failed: 'Delivery system update failed',
+    profile_updated: 'Customer updated profile or address',
   },
   hinglish: {
     ndr_received: 'Delivery issue aaya',
@@ -209,6 +210,7 @@ const EVENT_LABELS_BY_LANG: Record<LanguageCode, Record<string, string>> = {
     write_attempted: 'TMS update bheja ja raha hai',
     write_succeeded: 'TMS update safal raha',
     write_failed: 'TMS update fail hua',
+    profile_updated: 'Customer ne profile ya address update kiya',
   },
   hi: {
     ndr_received: 'डिलीवरी समस्या प्राप्त हुई',
@@ -226,6 +228,7 @@ const EVENT_LABELS_BY_LANG: Record<LanguageCode, Record<string, string>> = {
     write_attempted: 'डिलीवरी सिस्टम को अपडेट भेजा जा रहा है',
     write_succeeded: 'डिलीवरी सिस्टम अपडेट हुआ',
     write_failed: 'डिलीवरी सिस्टम अपडेट विफल रहा',
+    profile_updated: 'ग्राहक ने प्रोफ़ाइल या पता अपडेट किया',
   },
   ta: {
     ndr_received: 'டெலிவரி சிக்கல் பெறப்பட்டது',
@@ -243,6 +246,7 @@ const EVENT_LABELS_BY_LANG: Record<LanguageCode, Record<string, string>> = {
     write_attempted: 'டெலிவரி அமைப்பிற்குப் புதுப்பிப்பு அனுப்பப்படுகிறது',
     write_succeeded: 'டெலிவரி அமைப்பு புதுப்பிக்கப்பட்டது',
     write_failed: 'டெலிவரி அமைப்பு புதுப்பிப்பு தோல்வியடைந்தது',
+    profile_updated: 'வாடிக்கையாளர் சுயவிவரம் அல்லது முகவரியைப் புதுப்பித்தார்',
   },
 }
 

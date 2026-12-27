@@ -25,6 +25,7 @@ import {
   sendCustomerPortalMessage,
   sendCustomerPortalReminder,
   startCustomerConversation,
+  updateCustomerConversationDetails,
   updateCustomerProfile,
 } from '../api'
 import BrandAvatar from '../components/BrandAvatar'
@@ -110,6 +111,19 @@ export default function CustomerPortalPage() {
   const [busy, setBusy] = useState(false)
   const [banner, setBanner] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
 
+  const [editingDetails, setEditingDetails] = useState(false)
+  const [detailsName, setDetailsName] = useState('')
+  const [detailsPhone, setDetailsPhone] = useState('')
+  const [detailsLine1, setDetailsLine1] = useState('')
+  const [detailsLandmark, setDetailsLandmark] = useState('')
+  const [detailsCity, setDetailsCity] = useState('')
+  const [detailsPincode, setDetailsPincode] = useState('')
+  const [syncSavedProfile, setSyncSavedProfile] = useState(true)
+  const [detailsError, setDetailsError] = useState<string | null>(null)
+  const [detailsPinCheck, setDetailsPinCheck] = useState<PincodeCheckResponse | null>(null)
+  const [detailsPinChecking, setDetailsPinChecking] = useState(false)
+  const [detailsBusy, setDetailsBusy] = useState(false)
+
   const [pinPopoverOpen, setPinPopoverOpen] = useState(false)
   const [quickPinInput, setQuickPinInput] = useState('')
   const [quickPinResult, setQuickPinResult] = useState<PincodeCheckResponse | null>(null)
@@ -118,7 +132,14 @@ export default function CustomerPortalPage() {
 
   const getProfileTitle = useCallback(
     (profile: CustomerProfile) => {
-      if (profile.is_preset && profile.slug && t.presets[profile.slug]) {
+      const defaultEn = profile.slug ? UI_STRINGS.en.portal.presets[profile.slug] : undefined
+      if (
+        profile.is_preset &&
+        profile.slug &&
+        t.presets[profile.slug] &&
+        defaultEn &&
+        profile.title === defaultEn.title
+      ) {
         return t.presets[profile.slug].title
       }
       return profile.title
@@ -128,7 +149,14 @@ export default function CustomerPortalPage() {
 
   const getProfilePurpose = useCallback(
     (profile: CustomerProfile) => {
-      if (profile.is_preset && profile.slug && t.presets[profile.slug]) {
+      const defaultEn = profile.slug ? UI_STRINGS.en.portal.presets[profile.slug] : undefined
+      if (
+        profile.is_preset &&
+        profile.slug &&
+        t.presets[profile.slug] &&
+        defaultEn &&
+        profile.purpose === defaultEn.purpose
+      ) {
         return t.presets[profile.slug].purpose
       }
       return profile.purpose
@@ -217,6 +245,49 @@ export default function CustomerPortalPage() {
     }, 200)
     return () => window.clearTimeout(timer)
   }, [form.address.pincode, showBuilder, runLivePinCheck])
+
+  useEffect(() => {
+    if (!editingDetails) return
+    const pin = detailsPincode.trim()
+    if (pin.length < 6) {
+      setDetailsPinCheck(null)
+      return
+    }
+    const timer = window.setTimeout(() => {
+      setDetailsPinChecking(true)
+      void checkCustomerPincode(pin)
+        .then(setDetailsPinCheck)
+        .catch(() => setDetailsPinCheck(null))
+        .finally(() => setDetailsPinChecking(false))
+    }, 200)
+    return () => window.clearTimeout(timer)
+  }, [detailsPincode, editingDetails])
+
+  const openDetailsEditor = () => {
+    if (!conversation) return
+    setDetailsName(conversation.customer_name ?? activeProfile?.customer_name ?? '')
+    setDetailsPhone(conversation.phone ?? activeProfile?.phone ?? '')
+    setDetailsLine1(conversation.address.line1 ?? activeProfile?.address.line1 ?? '')
+    setDetailsLandmark(conversation.address.landmark ?? activeProfile?.address.landmark ?? '')
+    setDetailsCity(conversation.address.city ?? activeProfile?.address.city ?? '')
+    setDetailsPincode(conversation.address.pincode ?? activeProfile?.address.pincode ?? '')
+    setSyncSavedProfile(Boolean(activeProfile))
+    setDetailsError(null)
+    setDetailsPinCheck(null)
+    setEditingDetails(true)
+  }
+
+  const filteredDetailsPincodes = useMemo(() => {
+    const q = `${detailsCity} ${detailsPincode}`.trim().toLowerCase()
+    if (!q) return pincodes.serviceable
+    const matches = pincodes.serviceable.filter(
+      (p) =>
+        p.pincode.includes(q) ||
+        p.city.toLowerCase().includes(q) ||
+        p.area.toLowerCase().includes(q),
+    )
+    return matches.length > 0 ? matches : pincodes.serviceable
+  }, [detailsCity, detailsPincode, pincodes.serviceable])
 
   const filteredPincodes = useMemo(() => {
     const q = `${form.address.city} ${form.address.pincode}`.trim().toLowerCase()
@@ -388,6 +459,64 @@ export default function CustomerPortalPage() {
     }
   }
 
+  const handleSaveConversationDetails = async (shareInChat = false) => {
+    if (!conversation) return
+    const trimmedPin = detailsPincode.trim()
+    if (trimmedPin && !/^\d{6}$/.test(trimmedPin)) {
+      setDetailsError(t.pincodeDigitError)
+      return
+    }
+    const trimmedName = detailsName.trim()
+    const payloadAddress = {
+      line1: detailsLine1.trim(),
+      landmark: detailsLandmark.trim(),
+      city: detailsCity.trim(),
+      pincode: trimmedPin,
+    }
+    setDetailsBusy(true)
+    setDetailsError(null)
+    setBanner(null)
+    try {
+      const updated = await updateCustomerConversationDetails(conversation.awb, {
+        profile_id: syncSavedProfile && activeProfile ? activeProfile.id : undefined,
+        customer_name: trimmedName || undefined,
+        phone: detailsPhone.trim(),
+        address: payloadAddress,
+      })
+      setConversation(updated)
+      setRecentAwbs((prev) => prev.map((item) => (item.awb === updated.awb ? updated : item)))
+      if (syncSavedProfile && activeProfile) {
+        const nextProfile: CustomerProfile = {
+          ...activeProfile,
+          customer_name: updated.customer_name ?? activeProfile.customer_name,
+          phone: updated.phone,
+          address: updated.address,
+        }
+        setActiveProfile(nextProfile)
+        setProfiles((prev) => prev.map((p) => (p.id === nextProfile.id ? nextProfile : p)))
+      }
+      setEditingDetails(false)
+      setBanner({ kind: 'ok', text: t.detailsSavedBanner })
+      if (shareInChat && !updated.opted_out) {
+        const addressText = [
+          payloadAddress.line1,
+          payloadAddress.landmark,
+          payloadAddress.city,
+          payloadAddress.pincode,
+        ]
+          .filter(Boolean)
+          .join(', ')
+        if (addressText) {
+          await handleSendChat(addressText)
+        }
+      }
+    } catch (err) {
+      setDetailsError(err instanceof Error ? err.message : t.detailsSaveError)
+    } finally {
+      setDetailsBusy(false)
+    }
+  }
+
   const handleQuickPinCheck = async () => {
     if (!quickPinInput.trim()) return
     try {
@@ -520,6 +649,23 @@ export default function CustomerPortalPage() {
                   </div>
                   <div>
                     <label
+                      htmlFor="prof-phone"
+                      className="mb-1 block text-[11px] font-medium text-[#52525B]"
+                    >
+                      {t.phoneLabel}
+                    </label>
+                    <input
+                      id="prof-phone"
+                      name="phone"
+                      type="text"
+                      value={form.phone ?? ''}
+                      onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))}
+                      placeholder={t.phonePlaceholder}
+                      className="font-mono-code h-8 w-full rounded-md border border-[#E5E5E0] bg-white px-2.5 text-[12px] focus:border-[#1D4ED8] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label
                       htmlFor="prof-brand"
                       className="mb-1 block text-[11px] font-medium text-[#52525B]"
                     >
@@ -593,6 +739,28 @@ export default function CustomerPortalPage() {
                         }))
                       }
                       placeholder={t.streetAddressPlaceholder}
+                      className="h-8 w-full rounded-md border border-[#E5E5E0] bg-white px-2.5 text-[12px] focus:border-[#1D4ED8] focus:outline-none"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label
+                      htmlFor="prof-landmark"
+                      className="mb-1 block text-[11px] font-medium text-[#52525B]"
+                    >
+                      {t.landmarkLabel}
+                    </label>
+                    <input
+                      id="prof-landmark"
+                      name="landmark"
+                      type="text"
+                      value={form.address.landmark}
+                      onChange={(e) =>
+                        setForm((f) => ({
+                          ...f,
+                          address: { ...f.address, landmark: e.target.value },
+                        }))
+                      }
+                      placeholder={t.landmarkPlaceholder}
                       className="h-8 w-full rounded-md border border-[#E5E5E0] bg-white px-2.5 text-[12px] focus:border-[#1D4ED8] focus:outline-none"
                     />
                   </div>
@@ -740,25 +908,23 @@ export default function CustomerPortalPage() {
                             className="flex shrink-0 items-center gap-1"
                             onClick={(e) => e.stopPropagation()}
                           >
+                            <button
+                              type="button"
+                              aria-label={t.editProfileAria}
+                              onClick={() => openEditForm(profile)}
+                              className="cursor-pointer rounded p-1 text-[#71717A] hover:bg-white hover:text-[#111113]"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
                             {!profile.is_preset && (
-                              <>
-                                <button
-                                  type="button"
-                                  aria-label={t.editProfileAria}
-                                  onClick={() => openEditForm(profile)}
-                                  className="cursor-pointer rounded p-1 text-[#71717A] hover:bg-white hover:text-[#111113]"
-                                >
-                                  <Pencil className="h-3.5 w-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  aria-label={t.deleteProfileAria}
-                                  onClick={() => void handleDeleteProfile(profile)}
-                                  className="cursor-pointer rounded p-1 text-[#71717A] hover:bg-[#FEF3F2] hover:text-[#B42318]"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </button>
-                              </>
+                              <button
+                                type="button"
+                                aria-label={t.deleteProfileAria}
+                                onClick={() => void handleDeleteProfile(profile)}
+                                className="cursor-pointer rounded p-1 text-[#71717A] hover:bg-[#FEF3F2] hover:text-[#B42318]"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
                             )}
                           </div>
                         </div>
@@ -839,36 +1005,275 @@ export default function CustomerPortalPage() {
             )}
 
             {conversation && (
-              <div className="space-y-2 rounded-lg border border-[#E5E5E0] bg-white p-4 text-[12px]">
-                <div className="flex items-center justify-between">
-                  <p className="font-mono-code text-[10px] font-semibold tracking-[0.06em] text-[#71717A] uppercase">
-                    {t.liveTmsReceipt}
-                  </p>
-                  <StatusPill status={conversation.shipment_status} />
+              <div className="space-y-2.5 rounded-lg border border-[#E5E5E0] bg-white p-4 text-[12px]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <p className="font-mono-code text-[10px] font-semibold tracking-[0.06em] text-[#71717A] uppercase">
+                      {t.liveTmsReceipt}
+                    </p>
+                    <StatusPill status={conversation.shipment_status} />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => (editingDetails ? setEditingDetails(false) : openDetailsEditor())}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[#E5E5E0] bg-[#F7F7F5] px-2 py-1 text-[11px] font-medium text-[#111113] transition hover:border-[#1D4ED8] hover:text-[#1D4ED8]"
+                  >
+                    <Pencil className="h-3 w-3" />
+                    {editingDetails ? t.closeEditorBtn : t.editDetailsBtn}
+                  </button>
                 </div>
-                <div className="divide-y divide-[#F2F2EE]">
-                  <div className="flex justify-between py-1.5">
-                    <span className="text-[#71717A]">{t.awbLabel}</span>
-                    <span className="font-mono-code font-medium text-[#111113]">
-                      {conversation.awb}
-                    </span>
+
+                {editingDetails ? (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault()
+                      void handleSaveConversationDetails(false)
+                    }}
+                    className="space-y-2.5 rounded-md border border-[#E5E5E0] bg-[#F7F7F5] p-3"
+                  >
+                    <p className="text-[11px] font-semibold text-[#111113]">
+                      {t.editActiveDetailsTitle}
+                    </p>
+                    {detailsError && (
+                      <div className="rounded-md border border-[#FECDCA] bg-[#FEF3F2] px-2.5 py-1.5 text-[11px] text-[#B42318]">
+                        {detailsError}
+                      </div>
+                    )}
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <div>
+                        <label
+                          htmlFor="chat-edit-name"
+                          className="mb-1 block text-[10px] font-medium text-[#52525B]"
+                        >
+                          {t.customerNameLabel}
+                        </label>
+                        <input
+                          id="chat-edit-name"
+                          name="customer_name"
+                          type="text"
+                          value={detailsName}
+                          onChange={(e) => setDetailsName(e.target.value)}
+                          placeholder={t.customerNamePlaceholder}
+                          className="h-8 w-full rounded-md border border-[#E5E5E0] bg-white px-2.5 text-[12px] focus:border-[#1D4ED8] focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="chat-edit-phone"
+                          className="mb-1 block text-[10px] font-medium text-[#52525B]"
+                        >
+                          {t.phoneLabel}
+                        </label>
+                        <input
+                          id="chat-edit-phone"
+                          name="phone"
+                          type="text"
+                          value={detailsPhone}
+                          onChange={(e) => setDetailsPhone(e.target.value)}
+                          placeholder={t.phonePlaceholder}
+                          className="font-mono-code h-8 w-full rounded-md border border-[#E5E5E0] bg-white px-2.5 text-[12px] focus:border-[#1D4ED8] focus:outline-none"
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label
+                          htmlFor="chat-edit-line1"
+                          className="mb-1 block text-[10px] font-medium text-[#52525B]"
+                        >
+                          {t.streetAddressLabel}
+                        </label>
+                        <input
+                          id="chat-edit-line1"
+                          name="line1"
+                          type="text"
+                          value={detailsLine1}
+                          onChange={(e) => setDetailsLine1(e.target.value)}
+                          placeholder={t.streetAddressPlaceholder}
+                          className="h-8 w-full rounded-md border border-[#E5E5E0] bg-white px-2.5 text-[12px] focus:border-[#1D4ED8] focus:outline-none"
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label
+                          htmlFor="chat-edit-landmark"
+                          className="mb-1 block text-[10px] font-medium text-[#52525B]"
+                        >
+                          {t.landmarkLabel}
+                        </label>
+                        <input
+                          id="chat-edit-landmark"
+                          name="landmark"
+                          type="text"
+                          value={detailsLandmark}
+                          onChange={(e) => setDetailsLandmark(e.target.value)}
+                          placeholder={t.landmarkPlaceholder}
+                          className="h-8 w-full rounded-md border border-[#E5E5E0] bg-white px-2.5 text-[12px] focus:border-[#1D4ED8] focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="chat-edit-city"
+                          className="mb-1 block text-[10px] font-medium text-[#52525B]"
+                        >
+                          {t.cityLabel}
+                        </label>
+                        <input
+                          id="chat-edit-city"
+                          name="city"
+                          type="text"
+                          value={detailsCity}
+                          onChange={(e) => setDetailsCity(e.target.value)}
+                          placeholder={t.cityPlaceholder}
+                          className="h-8 w-full rounded-md border border-[#E5E5E0] bg-white px-2.5 text-[12px] focus:border-[#1D4ED8] focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <div className="mb-1 flex items-center justify-between">
+                          <label
+                            htmlFor="chat-edit-pincode"
+                            className="text-[10px] font-medium text-[#52525B]"
+                          >
+                            {t.pincodeLabel}
+                          </label>
+                          {detailsPinChecking && (
+                            <span className="text-[10px] text-[#71717A]">{common.checking}</span>
+                          )}
+                          {!detailsPinChecking && detailsPinCheck && (
+                            <span
+                              className={`inline-flex items-center gap-0.5 text-[10px] font-medium ${
+                                detailsPinCheck.serviceable ? 'text-[#067647]' : 'text-[#B42318]'
+                              }`}
+                            >
+                              {detailsPinCheck.serviceable ? (
+                                <Check className="h-3 w-3" />
+                              ) : (
+                                <XCircle className="h-3 w-3" />
+                              )}
+                              {detailsPinCheck.serviceable
+                                ? t.serviceableShort
+                                : t.unserviceableShort}
+                            </span>
+                          )}
+                        </div>
+                        <input
+                          id="chat-edit-pincode"
+                          name="pincode"
+                          type="text"
+                          maxLength={6}
+                          value={detailsPincode}
+                          onChange={(e) => setDetailsPincode(e.target.value.replace(/\D/g, ''))}
+                          placeholder="560038"
+                          className="font-mono-code h-8 w-full rounded-md border border-[#E5E5E0] bg-white px-2.5 text-[12px] focus:border-[#1D4ED8] focus:outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap gap-1">
+                      {filteredDetailsPincodes.slice(0, 6).map((opt) => (
+                        <button
+                          key={opt.pincode}
+                          type="button"
+                          onClick={() => {
+                            setDetailsCity(opt.city)
+                            setDetailsPincode(opt.pincode)
+                          }}
+                          className="cursor-pointer rounded-md border border-[#ABEFC6] bg-[#ECFDF3] px-1.5 py-0.5 text-[10px] font-medium text-[#067647]"
+                        >
+                          <span className="font-mono-code">{opt.pincode}</span> {opt.city}
+                        </button>
+                      ))}
+                    </div>
+
+                    {activeProfile && (
+                      <label
+                        htmlFor="chat-edit-sync"
+                        className="flex cursor-pointer items-center gap-1.5 text-[11px] text-[#52525B]"
+                      >
+                        <input
+                          id="chat-edit-sync"
+                          name="sync_profile"
+                          type="checkbox"
+                          checked={syncSavedProfile}
+                          onChange={(e) => setSyncSavedProfile(e.target.checked)}
+                          className="accent-[#1D4ED8]"
+                        />
+                        {t.syncProfileCheckbox}
+                      </label>
+                    )}
+
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="submit"
+                        disabled={detailsBusy}
+                        className="h-8 flex-1 cursor-pointer rounded-md bg-[#1D4ED8] px-3 text-[11px] font-semibold text-white hover:bg-[#1E40AF] disabled:opacity-50"
+                      >
+                        {detailsBusy ? common.saving : t.saveDetailsBtn}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={
+                          detailsBusy ||
+                          conversation.opted_out ||
+                          (!detailsLine1.trim() && !detailsPincode.trim())
+                        }
+                        onClick={() => void handleSaveConversationDetails(true)}
+                        className="h-8 flex-1 cursor-pointer rounded-md border border-[#1D4ED8] bg-white px-3 text-[11px] font-semibold text-[#1D4ED8] hover:bg-[#EFF6FF] disabled:cursor-not-allowed disabled:opacity-45"
+                      >
+                        {t.saveAndShareAddressBtn}
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <div className="divide-y divide-[#F2F2EE]">
+                    <div className="flex justify-between gap-2 py-1.5">
+                      <span className="text-[#71717A]">{t.awbLabel}</span>
+                      <span className="font-mono-code font-medium text-[#111113]">
+                        {conversation.awb}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-2 py-1.5">
+                      <span className="text-[#71717A]">{t.customerFieldLabel}</span>
+                      <span className="text-right font-medium text-[#111113]">
+                        {conversation.customer_name ?? activeProfile?.customer_name ?? '—'}
+                      </span>
+                    </div>
+                    {(conversation.phone ?? activeProfile?.phone) && (
+                      <div className="flex justify-between gap-2 py-1.5">
+                        <span className="text-[#71717A]">{t.phoneLabel}</span>
+                        <span className="font-mono-code font-medium text-[#111113]">
+                          {conversation.phone ?? activeProfile?.phone}
+                        </span>
+                      </div>
+                    )}
+                    <div className="flex justify-between gap-2 py-1.5">
+                      <span className="shrink-0 text-[#71717A]">{t.addressFieldLabel}</span>
+                      <span className="text-right text-[#111113]">
+                        {[
+                          conversation.address.line1,
+                          conversation.address.landmark,
+                          conversation.address.city,
+                          conversation.address.pincode,
+                        ]
+                          .filter(Boolean)
+                          .join(', ') || t.noAddressSet}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-2 py-1.5">
+                      <span className="text-[#71717A]">{t.languageFieldLabel}</span>
+                      <span className="font-medium text-[#111113]">
+                        {getLanguageLabel(conversation.language, language)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-2 py-1.5">
+                      <span className="text-[#71717A]">{t.issueLabel}</span>
+                      <span className="font-medium text-[#111113]">
+                        {getReasonLabel(conversation.reason_code, language)}
+                      </span>
+                    </div>
                   </div>
-                  <div className="flex justify-between py-1.5">
-                    <span className="text-[#71717A]">{t.languageFieldLabel}</span>
-                    <span className="font-medium text-[#111113]">
-                      {getLanguageLabel(conversation.language, language)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between py-1.5">
-                    <span className="text-[#71717A]">{t.issueLabel}</span>
-                    <span className="font-medium text-[#111113]">
-                      {getReasonLabel(conversation.reason_code, language)}
-                    </span>
-                  </div>
-                </div>
+                )}
+
                 <Link
                   to="/ops"
-                  className="inline-flex items-center gap-1 pt-1 text-[12px] font-medium text-[#1D4ED8] hover:underline"
+                  className="inline-flex items-center gap-1 pt-0.5 text-[12px] font-medium text-[#1D4ED8] hover:underline"
                 >
                   {t.inspectInOps}
                   <ExternalLink className="h-3 w-3" />
@@ -914,7 +1319,7 @@ export default function CustomerPortalPage() {
                     </div>
                     <p className="font-mono-code truncate text-[10px] text-white/80">
                       {conversation
-                        ? `${conversation.awb} · ${getLanguageLabel(conversation.language, language)}`
+                        ? `${conversation.customer_name ?? activeProfile?.customer_name ?? conversation.awb} · ${getLanguageLabel(conversation.language, language)}`
                         : activeProfile
                           ? `${activeProfile.customer_name} · ${t.readyStatus}`
                           : t.officialBusinessAccount}
@@ -923,16 +1328,29 @@ export default function CustomerPortalPage() {
                 </div>
 
                 {conversation && (
-                  <button
-                    type="button"
-                    disabled={busy || conversation.opted_out}
-                    onClick={() => void handleReminder()}
-                    title={t.remindTitle}
-                    className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-white/15 px-2 py-1 text-[10px] font-medium whitespace-nowrap text-white hover:bg-white/25 disabled:opacity-50"
-                  >
-                    <Bell className="h-3 w-3" />
-                    {t.remindBtn}
-                  </button>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        editingDetails ? setEditingDetails(false) : openDetailsEditor()
+                      }
+                      title={t.editDetailsBtn}
+                      aria-label={t.editDetailsBtn}
+                      className="inline-flex cursor-pointer items-center justify-center rounded-md bg-white/15 p-1.5 text-white hover:bg-white/25"
+                    >
+                      <Pencil className="h-3 w-3" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy || conversation.opted_out}
+                      onClick={() => void handleReminder()}
+                      title={t.remindTitle}
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-white/15 px-2 py-1 text-[10px] font-medium whitespace-nowrap text-white hover:bg-white/25 disabled:opacity-50"
+                    >
+                      <Bell className="h-3 w-3" />
+                      {t.remindBtn}
+                    </button>
+                  </div>
                 )}
               </div>
 

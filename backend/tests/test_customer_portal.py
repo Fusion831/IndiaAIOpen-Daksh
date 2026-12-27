@@ -236,16 +236,66 @@ def test_customer_profiles_pincodes_and_cross_language_chat() -> None:
             assert s_body["awb"] == unique_awb
             assert s_body["resumed_existing"] is False
             assert s_body["brand"] == "Bewakoof"
+            assert s_body["customer_name"] == "Portal Tester"
+            assert s_body["address"]["pincode"] == "560038"
             assert "Bewakoof" in s_body["messages"][0]["content"]
             assert "Oversized Tee" in s_body["messages"][0]["content"]
             assert ndr_get_route.call_count == 0
+
+            bad_pin = client.patch(
+                f"/api/customer/conversations/{unique_awb}/details",
+                json={
+                    "profile_id": created_profile_id,
+                    "address": {
+                        "line1": "99 MG Road",
+                        "landmark": "Metro",
+                        "city": "Bengaluru",
+                        "pincode": "123",
+                    },
+                },
+            )
+            assert bad_pin.status_code == 400
+
+            patched = client.patch(
+                f"/api/customer/conversations/{unique_awb}/details",
+                json={
+                    "profile_id": created_profile_id,
+                    "customer_name": "Meera Updated",
+                    "phone": "+91 98765 43210",
+                    "address": {
+                        "line1": "12 Church Street",
+                        "landmark": "Near Metro Gate 1",
+                        "city": "Bengaluru",
+                        "pincode": "560038",
+                    },
+                },
+            )
+            assert patched.status_code == 200
+            p_body = patched.json()
+            assert p_body["customer_name"] == "Meera Updated"
+            assert p_body["phone"] == "+91 98765 43210"
+            assert p_body["address"]["line1"] == "12 Church Street"
+            assert p_body["address"]["landmark"] == "Near Metro Gate 1"
+            assert p_body["address"]["pincode"] == "560038"
+
+            refreshed_profiles = client.get("/api/customer/profiles").json()
+            saved_profile = next(p for p in refreshed_profiles if p["id"] == created_profile_id)
+            assert saved_profile["customer_name"] == "Meera Updated"
+            assert saved_profile["address"]["line1"] == "12 Church Street"
 
             ops_detail = client.get(f"/api/ops/shipments/{unique_awb}")
             assert ops_detail.status_code == 200
             d_body = ops_detail.json()
             assert d_body["brand"] == "Bewakoof"
             assert d_body["cod_amount"] == 649
+            assert d_body["customer_name"] == "Meera Updated"
+            assert d_body["address"]["line1"] == "12 Church Street"
             assert d_body["address"]["pincode"] == "560038"
+            profile_events = [e for e in d_body["local_events"] if e["event_type"] == "profile_updated"]
+            assert len(profile_events) == 1
+            assert profile_events[0]["payload"]["phone"] == "********3210"
+            assert profile_events[0]["payload"]["address"]["line1"] == "[ADDRESS]"
+            assert "98765" not in str(profile_events[0]["payload"])
 
             resumed = client.post(
                 "/api/customer/conversations/start",

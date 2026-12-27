@@ -13,7 +13,7 @@ from app.agent.orchestrator import AgentOrchestrator
 from app.agent.schemas import LanguageCode
 from app.db.models import Conversation, ConversationMessage, CustomerProfile, Shipment
 from app.db.session import get_db
-from app.services.timeline import hash_tenant_key
+from app.services.timeline import append_event, hash_tenant_key
 from app.tms.client import TMSClient
 from app.tms.exceptions import TMSAuthError, TMSError, TMSNotFoundError
 from app.tms.models import NDREvent
@@ -240,9 +240,19 @@ class CustomerConversationState(BaseModel):
     human_takeover: bool
     opted_out: bool
     reminder_count: int
+    customer_name: str | None = None
+    phone: str | None = None
+    address: dict[str, Any] = Field(default_factory=dict)
     resumed_existing: bool = False
     messages: list[CustomerMessageItem]
     replies: list[str] = Field(default_factory=list)
+
+
+class CustomerConversationDetailsUpdate(BaseModel):
+    profile_id: str | None = None
+    customer_name: str | None = Field(default=None, min_length=1, max_length=80)
+    phone: str | None = Field(default=None, max_length=20)
+    address: CustomerAddressPayload | None = None
 
 
 class CustomerMessageRequest(BaseModel):
@@ -320,6 +330,9 @@ def _load_conversation_state(
         human_takeover=bool(shipment.human_takeover) if shipment is not None else False,
         opted_out=bool(shipment.opted_out) if shipment is not None else False,
         reminder_count=conv.reminder_count,
+        customer_name=shipment.customer_name if shipment is not None else None,
+        phone=shipment.customer_phone if shipment is not None else None,
+        address=shipment.address if shipment is not None and isinstance(shipment.address, dict) else {},
         resumed_existing=resumed_existing,
         messages=[
             CustomerMessageItem(
@@ -597,6 +610,85 @@ def get_customer_conversation(
     db: Annotated[Session, Depends(get_db)],
 ) -> CustomerConversationState:
     tenant_hash = hash_tenant_key()
+    state = _load_conversation_state(db, tenant_hash=tenant_hash, awb=awb)
+    if state is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    return state
+
+
+@router.patch("/conversations/{awb}/details", response_model=CustomerConversationState)
+def update_customer_conversation_details(
+    awb: str,
+    payload: CustomerConversationDetailsUpdate,
+    db: Annotated[Session, Depends(get_db)],
+) -> CustomerConversationState:
+    tenant_hash = hash_tenant_key()
+    conv = db.scalar(
+        select(Conversation)
+        .where(Conversation.tenant_hash == tenant_hash, Conversation.awb == awb)
+        .order_by(Conversation.created_at.desc())
+        .limit(1)
+    )
+    shipment = db.scalar(
+        select(Shipment).where(Shipment.tenant_hash == tenant_hash, Shipment.awb == awb)
+    )
+    if conv is None or shipment is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+
+    cleaned_address: dict[str, str] | None = None
+    if payload.address is not None:
+        pin = payload.address.pincode.strip()
+        if pin and not PINCODE_PATTERN.match(pin):
+            raise HTTPException(status_code=400, detail="Pincode must be 6 digits")
+        cleaned_address = {
+            "line1": payload.address.line1.strip(),
+            "landmark": payload.address.landmark.strip(),
+            "city": payload.address.city.strip(),
+            "pincode": pin,
+        }
+
+    cleaned_name = payload.customer_name.strip() if payload.customer_name is not None else None
+    cleaned_phone: str | None = None
+    update_phone = payload.phone is not None
+    if update_phone and payload.phone is not None:
+        cleaned_phone = payload.phone.strip() or None
+
+    event_payload: dict[str, Any] = {}
+    if cleaned_name is not None:
+        shipment.customer_name = cleaned_name
+        event_payload["customer_name"] = cleaned_name
+    if update_phone:
+        shipment.customer_phone = cleaned_phone
+        event_payload["phone"] = cleaned_phone
+    if cleaned_address is not None:
+        shipment.address = cleaned_address
+        event_payload["address"] = cleaned_address
+
+    if payload.profile_id:
+        try:
+            profile = db.get(CustomerProfile, uuid.UUID(payload.profile_id))
+        except ValueError:
+            profile = None
+        if profile is not None:
+            if cleaned_name is not None:
+                profile.customer_name = cleaned_name
+            if update_phone:
+                profile.phone = cleaned_phone
+            if cleaned_address is not None:
+                profile.address = cleaned_address
+            event_payload["synced_profile_id"] = str(profile.id)
+
+    append_event(
+        db,
+        tenant_hash=tenant_hash,
+        awb=awb,
+        event_type="profile_updated",
+        actor="customer",
+        conversation_id=conv.id,
+        payload=event_payload,
+    )
+    db.commit()
+    db.expire_all()
     state = _load_conversation_state(db, tenant_hash=tenant_hash, awb=awb)
     if state is None:
         raise HTTPException(status_code=404, detail="Conversation not found")
