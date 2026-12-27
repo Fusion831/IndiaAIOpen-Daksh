@@ -27,7 +27,7 @@ Key routes: `/` (Overview) · `/ops` (3-pane Control Tower) · `/chat` (WhatsApp
 
 | Area | Requirement | Status | Key Code |
 | :--- | :--- | :---: | :--- |
-| **M1** | Discovery note (`docs/discovery.md`, max 2 pages) | Pending *(separate)* | `docs/discovery.md` |
+| **M1** | Discovery note (`docs/discovery.md`, max 2 pages) | Done | [docs/discovery.md](./docs/discovery.md) |
 | **M2** | TMS client: 30 RPM limit, backoff/retry, pagination, idempotency | Done | `backend/app/tms/` |
 | **M3** | Multilingual agent: slots, address, prepaid, RTO, 1 reminder, de-escalation | Done | `backend/app/agent/` |
 | **M4** | Sync idempotent write-back & append-only `shipment_events` timeline | Done | `backend/app/services/` |
@@ -229,6 +229,7 @@ flowchart LR
 │   ├── smoke_tms.py                # TMS sandbox smoke test
 │   └── test_m3_live.py             # Live multilingual agent smoke test
 ├── docs/
+│   ├── discovery.md                # M1 discovery & scoping note for Ops, Eng, Finance & Legal
 │   ├── api.md                      # Complete REST endpoint index, env vars & test commands
 │   └── eval_report.md              # Detailed G1 progression, action/language/brand breakdowns & limitations
 ├── ARCHITECTURE.md                 # System diagrams, sequence flow, 11-table ERD & trade-offs
