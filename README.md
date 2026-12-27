@@ -6,12 +6,7 @@ AI-powered multilingual Non-Delivery Report (NDR) recovery platform for D2C cash
 
 ## AI Usage Log
 
-| Area | AI Tool / Model Used | How It Was Used & Verified |
-| :--- | :--- | :--- |
-| **Engineering & Refactoring** | **Antigravity** (Gemini coding agent) | Scaffolded FastAPI/React architecture, wrote TMS retry/idempotency client, Alembic migrations, 4-language UI dictionary, and pytest suites. All changes reviewed, tested (`39/39` pytest, `ruff`, `eslint`, `tsc -b`, `vite build`), and manually approved before push. |
-| **Runtime Agent LLM** | **`gemini-3.5-flash-lite`** (`google-genai` SDK) | Powers structured turn classification and multilingual replies at runtime. All mutations, IST dates, pincode checks, `STOP` opt-outs, promise guards, and PII masking are enforced deterministically in Python—never trusted solely to prompts. |
-| **Design & Verification** | Chrome DevTools MCP + `DESIGN.md` | Ran live screenshot audits across all 4 UI languages, 10 end-to-end customer chat variations, unserviceable pincode blocking, and Ops PII-masking checks on the deployed Vercel production URLs. |
-| **Human Ownership** | Author | Problem scoping, `M1` discovery note (`docs/discovery.md`, authored separately), architectural trade-offs, secret/env management, Neon/Vercel provisioning, and final production sign-off. |
+**Antigravity** was utilized for faster implementation, rapid iteration, and deep end-to-end testing. System design, core logic, and line-by-line review of the backend were handled by the human author.
 
 ---
 
