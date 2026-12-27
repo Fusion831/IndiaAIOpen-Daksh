@@ -53,7 +53,9 @@ Our 5-day pilot ships a **WhatsApp-style chat assistant** that reaches every fai
 
 ---
 
-## 5. Success Metrics (4-Week Pilot)
+## 5. Success Metrics (4-Week Pilot & Week 1 Plan)
+
+### 5.1 4-Week Pilot Targets
 
 | Metric | Baseline | 4-Week Target | Source |
 |:---|:---:|:---:|:---|
@@ -63,7 +65,21 @@ Our 5-day pilot ships a **WhatsApp-style chat assistant** that reaches every fai
 | **Cost per Rescued Order** | Manual call desk | **`< ₹10.00`** | Live token spend / rescues *(eval: `₹0.0851`)* |
 | **Double Bookings / Policy Breaches** | Happened last quarter | **`0`** | Unique `Idempotency-Key` & guardrail logs |
 
-**Week 1 Go/No-Go Gate:** Monitor reply rate, resolution rate, agent latency (`<5s` target), human takeover %, language match, and guardrail hits daily. If reply rate drops below **40%** or takeover exceeds **30%**, pause rollout, tune prompts, and re-test on 50 NDRs before scaling.
+### 5.2 What We Actually Measure in Week 1
+
+Because final RTO outcomes lag by several days, Week 1 tracks **7 leading operational metrics** daily in the Ops Console:
+
+| Metric | What We Measure | Week 1 Signal / Threshold | Weeks 2–4 Evolution |
+|:---|:---|:---|:---|
+| **Contact Rate** | % of NDRs receiving a customer reply | `< 40%` flags weak opening copy | Tune openers per failure reason |
+| **Resolution Rate** | % of chats ending in a confirmed TMS action | Core proof of recovery before RTO cutoff | Segment by brand, language & reason |
+| **Time to First Response** | Agent latency after each customer message | `< 5s` target *(builds chat trust)* | Monitor spikes during evening NDR surge |
+| **Human Takeover Rate** | % of chats escalated to Pragati's team | `> 30%` means AI is struggling | Tighten prompts & add missing edge flows |
+| **Language Match Accuracy** | % replied in the customer's actual language | Critical since `30.7%` lack saved preference | Expand Tamil / Hindi phrasing coverage |
+| **Guardrail Trigger Rate** | Fires of `STOP`, promise, PII & confirmation blocks | Low but non-zero *(proves guards work)* | Audit triggers & tune per-brand rules |
+| **Cost per Conversation** | Live Gemini token spend (`₹` via USD/INR) | Confirm headroom well below ₹10 / rescue | Trim prompt size & cache common paths |
+
+**Week 1 Go/No-Go Gate:** If reply rate drops below **40%** or human takeover exceeds **30%**, pause rollout, fix prompts, and re-test on 50 NDRs before scaling to Weeks 2–4.
 
 ---
 
