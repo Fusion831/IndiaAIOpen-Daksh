@@ -195,7 +195,7 @@ export default function SetupPage() {
   }
 
   const cloneCmd = `git clone https://github.com/<your-username>/IndiaAIOpen-Daksh.git\ncd IndiaAIOpen-Daksh\ncp .env.example .env`
-  const dockerDbCmd = `docker compose up -d\n\ndocker build -t dellivery-backend ./backend\ndocker run --env-file .env -p 8000:8000 dellivery-backend\n\ndocker build --build-arg VITE_API_BASE_URL=http://localhost:8000 \\\n  -t dellivery-frontend ./frontend\ndocker run -p 5173:80 dellivery-frontend`
+  const dockerDbCmd = `docker compose up -d\n\ndocker build -t dellivery-backend ./backend\ndocker run --env-file .env --add-host=host.docker.internal:host-gateway \\\n  -e DATABASE_URL=postgresql+psycopg://postgres:postgres@host.docker.internal:5432/dellivery \\\n  -p 8000:8000 dellivery-backend\n\ndocker build --build-arg VITE_API_BASE_URL=http://localhost:8000 \\\n  -t dellivery-frontend ./frontend\ndocker run -p 5173:80 dellivery-frontend`
   const localNoDockerCmd = `cd backend\nuv sync\nuv run alembic upgrade head\nuv run fastapi dev app/main.py\n\ncd frontend\nnpm install\nnpm run dev`
   const seedCmd = `cd backend\nuv run python ../scripts/seed_eval_tickets.py`
 

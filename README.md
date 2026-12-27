@@ -6,7 +6,7 @@ AI-powered multilingual Non-Delivery Report (NDR) recovery platform for D2C cash
 
 ## AI Usage Log
 
-**Antigravity** was utilized for faster implementation, rapid iteration, and deep end-to-end testing. System design, core logic, and line-by-line review of the backend were handled by the human author.
+**Antigravity** was utilized for faster implementation, rapid iteration, and deep end-to-end testing. System design, core logic, and line-by-line review of the backend were handled by me
 
 ---
 
@@ -85,9 +85,15 @@ Copy [`.env.example`](./.env.example) to `.env` and fill in `TMS_BASE_URL`, `TMS
 ```bash
 cp .env.example .env
 docker compose up -d
-docker build -t dellivery-backend ./backend && docker run --env-file .env -p 8000:8000 dellivery-backend
-docker build --build-arg VITE_API_BASE_URL=http://localhost:8000 -t dellivery-frontend ./frontend && docker run -p 5173:80 dellivery-frontend
+docker build -t dellivery-backend ./backend
+docker run --env-file .env --add-host=host.docker.internal:host-gateway \
+  -e DATABASE_URL=postgresql+psycopg://postgres:postgres@host.docker.internal:5432/dellivery \
+  -p 8000:8000 dellivery-backend
+docker build --build-arg VITE_API_BASE_URL=http://localhost:8000 -t dellivery-frontend ./frontend
+docker run -p 5173:80 dellivery-frontend
 ```
+
+*(If `.env` already uses a cloud Neon URL, you can omit `--add-host` and `-e DATABASE_URL=...`. On Windows PowerShell, put the `docker run` command on one line or use `` ` ``.)*
 
 ### Local without Docker *(Python 3.12+, `uv`, Node 20+, Postgres)*
 
