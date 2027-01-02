@@ -17,7 +17,7 @@ AI-powered multilingual Non-Delivery Report (NDR) recovery platform for D2C cash
 | **Web App (Frontend)** | [https://dellivery-ndr-app.vercel.app](https://dellivery-ndr-app.vercel.app) |
 | **API Health Check** | [https://dellivery-ndr-api.vercel.app/health](https://dellivery-ndr-api.vercel.app/health) |
 | **Interactive Setup & Eval Playground** | [https://dellivery-ndr-app.vercel.app/setup](https://dellivery-ndr-app.vercel.app/setup) |
-| **Demo Operator Login** | `judge@dellivery.in` / `Dellivery2026!` *(one-click sign-in on `/login`, or create your own account)* |
+ |Demo access | On request |
 
 Key routes: `/` (Overview) · `/ops` (3-pane Control Tower) · `/chat` (WhatsApp simulator + live profile/address edit) · `/resolved-tickets` (300 evaluated chats) · `/guardrails` (Live PII masking inspector) · `/brands` (Per-brand policies) · `/audit` (Global append-only event log).
 
